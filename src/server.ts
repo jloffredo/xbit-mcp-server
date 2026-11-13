@@ -4,6 +4,7 @@ import type { DcmClient } from "./dcm-client.js";
 import { registerAdminTools } from "./tools/admin.js";
 import { registerCaseTools } from "./tools/cases.js";
 import { registerEvidenceTools } from "./tools/evidence.js";
+import { registerLookupTools } from "./tools/lookups.js";
 import { registerRecordTools } from "./tools/records.js";
 
 // src/ and dist/ both sit one level below package.json.
@@ -17,5 +18,6 @@ export function createServer(dcm: DcmClient): McpServer {
   registerEvidenceTools(server, dcm);
   registerRecordTools(server, dcm);
   registerAdminTools(server, dcm);
+  registerLookupTools(server, dcm);
   return server;
 }

@@ -98,7 +98,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
   - Files: `src/tools/admin.ts`, `src/server.ts`, `tests/tools.admin.test.ts`
   - Depends on: 3
 
-- [ ] **Task 8: Lookup and form-schema tools** (S)
+- [x] **Task 8: Lookup and form-schema tools** (S)
   - Description: Create `src/tools/lookups.ts` with a `LOOKUPS` const map (19 kinds → `{ path, paginated }`, per SPEC) and a `FORMS` map (5 forms). `xbit_get_lookup({ kind, ...pagination })` sends pagination only for paginated kinds. `xbit_get_form_schema({ form, evidenceTypeId?, onlyRequired? })` requires `evidenceTypeId` when `form` is `evidence` (`/api/v1/evidence/form/{id}`) and maps a 406 to the spec message. Register in `server.ts`.
   - Acceptance:
     - Each of the 19 kinds and 5 forms requests its expected path. This is a table test.
