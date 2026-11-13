@@ -41,7 +41,7 @@ Details for each task (acceptance criteria, verification, files) are in [`todo.m
 ### Phase 1: Foundation
 
 - [x] Task 1: Scaffold the TypeScript project and validate config
-- [ ] Task 2: DCM HTTP client (GET-only, query serialization, errors, timeout)
+- [x] Task 2: DCM HTTP client (GET-only, query serialization, errors, timeout)
 - [ ] Task 3: Server skeleton, stdio entrypoint, and `xbit_whoami` end to end
 
 ### Checkpoint A: Foundation

@@ -19,7 +19,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
   - Files: `package.json`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`, `.prettierrc`, `src/config.ts`, `tests/config.test.ts`
   - Depends on: none
 
-- [ ] **Task 2: DCM HTTP client** (S)
+- [x] **Task 2: DCM HTTP client** (S)
   - Description: Write `src/dcm-client.ts` with `DcmClient` (injected `fetch`), whose only public method is `get(path, query?)`. It sets the `api-key` and `accept: application/json` headers, serializes the query as plain keys (drops undefined values, sends booleans as `true`/`false`), applies the timeout via `AbortSignal.timeout`, and parses JSON. Non-2xx responses throw `DcmHttpError { status, path }`. Network errors and timeouts throw `DcmNetworkError`.
   - Acceptance:
     - `get("/api/v1/case", { start: 0, length: 10, "sort-by": "id" })` requests `{base}/api/v1/case?start=0&length=10&sort-by=id` with method `GET` and the `api-key` header.
