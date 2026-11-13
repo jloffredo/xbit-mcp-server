@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+*.log
+
+# Design input only, not part of the project
+dcm-api-v1-openapi.yaml
+
+# IDE (per-user state)
+.idea/workspace.xml
+.idea/shelf/
