@@ -108,7 +108,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
   - Files: `src/tools/lookups.ts`, `src/server.ts`, `tests/tools.lookups.test.ts`
   - Depends on: 3
 
-- [ ] **Task 9: Catalogue guarantees** (S)
+- [x] **Task 9: Catalogue guarantees** (S)
   - Description: Add `tests/catalogue.test.ts`, which checks:
     - `listTools` returns exactly the 25 SPEC tool names, every one with `readOnlyHint: true` and a non-empty description.
     - **GET-only guard:** after calling every tool with valid sample args, the stub fetch has seen only `GET`.
