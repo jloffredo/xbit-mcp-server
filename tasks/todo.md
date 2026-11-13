@@ -59,7 +59,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
   - Files: `src/tools/cases.ts`, `tests/tools.cases.test.ts`
   - Depends on: 3
 
-- [ ] **Task 5: Evidence and chain-of-custody tools** (S)
+- [x] **Task 5: Evidence and chain-of-custody tools** (S)
   - Description: Create `src/tools/evidence.ts` with `xbit_list_evidence` (pagination + `fullResponse?`), `xbit_get_evidence` (`id` + `fullResponse?`), `xbit_list_chain_of_custody` (pagination) and `xbit_get_chain_of_custody` (`id`). Register them in `server.ts`.
   - Acceptance:
     - The four tools request `/api/v1/evidence`, `/api/v1/evidence/{id}`, `/api/v1/chain-of-custody` and `/api/v1/chain-of-custody/{id}` with the correct query.
