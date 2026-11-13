@@ -9,7 +9,8 @@ async function main() {
   const config = loadConfig();
   const server = createServer(new DcmClient(config));
   await server.connect(new StdioServerTransport());
-  console.error(`xbit-mcp-server connected to ${config.baseUrl} (stdio)`);
+  // Don't log config.baseUrl: deployments may treat the DCM host as private.
+  console.error("xbit-mcp-server running on stdio");
 }
 
 main().catch((err: unknown) => {

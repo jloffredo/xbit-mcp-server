@@ -41,9 +41,9 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
 
 ### Checkpoint A: Foundation
 
-- [ ] `npm run build && npm run typecheck && npm test` pass
-- [ ] Inspector lists and runs `xbit_whoami` (sandbox, using that day's key, if available)
-- [ ] Review with human before proceeding
+- [x] `npm run build && npm run typecheck && npm test` pass
+- [x] Inspector lists and runs `xbit_whoami` (sandbox, using that day's key, if available)
+- [x] Review with human before proceeding
 
 ---
 
@@ -80,9 +80,9 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
 
 ### Checkpoint B: Case workflows
 
-- [ ] All tests pass, typecheck clean
-- [ ] Sandbox (using that day's key): case number → `xbit_find_case_by_number` → `xbit_get_case` → `xbit_list_memos({caseId})` works in Inspector
-- [ ] Review with human before proceeding
+- [x] All tests pass, typecheck clean
+- [x] Sandbox (using that day's key): case number → `xbit_find_case_by_number` → `xbit_get_case` → `xbit_list_memos({caseId})` works in Inspector
+- [x] Review with human before proceeding
 
 ---
 
@@ -121,15 +121,15 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
 
 ### Checkpoint C: Feature-complete
 
-- [ ] SPEC success criteria 1–4 pass
-- [ ] Coverage threshold met
-- [ ] Review with human before proceeding
+- [x] SPEC success criteria 1–4 pass
+- [x] Coverage threshold met
+- [x] Review with human before proceeding
 
 ---
 
 ## Phase 4: Ship
 
-- [ ] **Task 10: README and sandbox smoke test** (XS)
+- [x] **Task 10: README and sandbox smoke test** (XS)
   - Description: Write `README.md`: what the server does (read-only), env vars, build and run steps, `claude mcp add` and Claude Desktop config snippets, the tool catalogue table, the case id vs case number note, and how to smoke-test against the sandbox with that day's key. Then run the smoke test with the human.
   - Acceptance:
     - Following the README from a clean checkout gets a working server.
@@ -141,5 +141,5 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
 
 ### Checkpoint D: Done
 
-- [ ] All SPEC success criteria met
-- [ ] Ready for review
+- [x] All SPEC success criteria met
+- [x] Ready for review

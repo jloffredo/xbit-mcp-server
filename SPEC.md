@@ -1,6 +1,6 @@
 # Spec: xbit-mcp-server (DCM API, read-only v1)
 
-Status: **DRAFT — awaiting approval**
+Status: **Approved 2026-11-13. v1 implemented.**
 Source API: `dcm-api-v1-openapi.yaml` (DCM API v1.0.4, OpenAPI 3.0.0). This was a design input only and is **not part of the project**. The GET operations needed at runtime and in tests are captured in Appendix A.
 
 ## Assumptions
@@ -119,8 +119,10 @@ Inspect:   npx @modelcontextprotocol/inspector node dist/index.js
 Client config (Claude Code):
 
 ```
-claude mcp add dcm -e DCM_BASE_URL=https://dcm.example.org -e DCM_API_KEY=xxx -- node /abs/path/dist/index.js
+claude mcp add xbit --scope user -- node --env-file=$HOME/.config/xbit-mcp/.env /abs/path/dist/index.js
 ```
+
+The URL and key live only in a `chmod 600` env file outside the project, which Node loads into the server process. They never go in the client config, Claude's shell environment or the conversation (see README).
 
 ## Project Structure
 
@@ -192,7 +194,7 @@ Rules: no `any`. The client is injected (no module-level singletons) so tests ca
 
 - **Always:** use GET only. Validate every input with zod. Keep the API key out of logs and errors. Run `npm run typecheck && npm test` before calling a task done. Keep tool descriptions accurate to the DCM API behavior recorded in this spec.
 - **Ask first:** adding any write/delete tool, any dependency beyond the stack above, switching to HTTP transport, or hitting a real DCM instance.
-- **Never:** commit or hard-code API keys or `.env` files, commit `dcm-api-v1-openapi.yaml` (it's gitignored), log request headers, call non-GET methods, or print to stdout outside the MCP transport.
+- **Never:** log the DCM base URL, commit or hard-code API keys or `.env` files, commit `dcm-api-v1-openapi.yaml` (it's gitignored), log request headers, call non-GET methods, or print to stdout outside the MCP transport.
 
 ## Success Criteria
 

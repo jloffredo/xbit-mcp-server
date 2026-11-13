@@ -28,18 +28,55 @@ npm run build
 | `DCM_API_KEY`    | yes      | Your DCM API key, sent as the `api-key` header               |
 | `DCM_TIMEOUT_MS` | no       | Per-request timeout in milliseconds (default `30000`)        |
 
-If a required variable is missing or invalid, the server prints the problem to stderr and exits with code 1. The API key is never written to logs or error messages.
+If a required variable is missing or invalid, the server prints the problem to stderr and exits with code 1. Neither the API key nor the base URL is ever written to logs, error messages or tool results. Only API paths such as `/api/v1/case/42` appear.
 
 ## Using it from an MCP client
+
+### Keep the URL and key out of the client config
+
+Store the settings in a private env file outside the project, and let Node load it into the server process only. The MCP client config then holds just the file path, and the values never reach Claude's own shell environment or the conversation.
+
+Create the file in a normal terminal, using an editor:
+
+```sh
+mkdir -p ~/.config/xbit-mcp && chmod 700 ~/.config/xbit-mcp
+$EDITOR ~/.config/xbit-mcp/.env
+chmod 600 ~/.config/xbit-mcp/.env
+```
+
+```sh
+# ~/.config/xbit-mcp/.env
+DCM_BASE_URL=https://dcm.example.org
+DCM_API_KEY=your-key
+```
+
+When the key changes, edit this file and reconnect the server (in Claude Code: `/mcp`).
+
+Avoid these alternatives:
+
+- **`claude mcp add -e DCM_API_KEY=…` or an `env` block in the client config:** both store the key in plain text in the client's config file.
+- **`${DCM_API_KEY}` placeholders filled from your shell:** Claude's Bash tool inherits that environment.
+- **Typing a key into a `!` command in Claude Code:** the command and its output land in the conversation.
 
 ### Claude Code
 
 ```sh
-claude mcp add xbit \
-  -e DCM_BASE_URL=https://dcm.example.org \
-  -e DCM_API_KEY=your-key \
-  -- node /absolute/path/to/xbit-mcp-server/dist/index.js
+claude mcp add xbit --scope user -- \
+  node --env-file=/home/you/.config/xbit-mcp/.env \
+  /absolute/path/to/xbit-mcp-server/dist/index.js
 ```
+
+To stop Claude from reading the env file, add deny rules to `~/.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "deny": ["Read(~/.config/xbit-mcp/**)", "Read(./.env)"]
+  }
+}
+```
+
+These rules reliably block Claude's file-reading tool, but blocking shell commands is only best-effort. For a hard guarantee, also enable Claude Code's sandbox (`/sandbox`) and deny reads of `~/.config/xbit-mcp` there.
 
 ### Claude Desktop
 
@@ -50,11 +87,10 @@ Add this to `claude_desktop_config.json`:
   "mcpServers": {
     "xbit": {
       "command": "node",
-      "args": ["/absolute/path/to/xbit-mcp-server/dist/index.js"],
-      "env": {
-        "DCM_BASE_URL": "https://dcm.example.org",
-        "DCM_API_KEY": "your-key"
-      }
+      "args": [
+        "--env-file=/home/you/.config/xbit-mcp/.env",
+        "/absolute/path/to/xbit-mcp-server/dist/index.js"
+      ]
     }
   }
 }
@@ -62,7 +98,7 @@ Add this to `claude_desktop_config.json`:
 
 ### Local runs with `.env`
 
-For local development you can keep the values in a `.env` file at the project root. It is gitignored, so don't commit it. Node loads it with `--env-file`:
+For quick local runs you can also use a `.env` file at the project root. It is gitignored, so don't commit it. Node loads it with `--env-file`:
 
 ```sh
 # .env

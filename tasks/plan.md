@@ -46,9 +46,9 @@ Details for each task (acceptance criteria, verification, files) are in [`todo.m
 
 ### Checkpoint A: Foundation
 
-- [ ] `npm run build && npm run typecheck && npm test` all pass
-- [ ] MCP Inspector lists `xbit_whoami`. Optional sandbox call with that day's key
-- [ ] Human review before adding domains
+- [x] `npm run build && npm run typecheck && npm test` all pass
+- [x] MCP Inspector lists `xbit_whoami`. Optional sandbox call with that day's key
+- [x] Human review before adding domains
 
 ### Phase 2: Case-centric slices
 
@@ -58,9 +58,9 @@ Details for each task (acceptance criteria, verification, files) are in [`todo.m
 
 ### Checkpoint B: Case workflows
 
-- [ ] All tests pass
-- [ ] With sandbox: case number → case → memos/expenses works in Inspector
-- [ ] Human review
+- [x] All tests pass
+- [x] With sandbox: case number → case → memos/expenses works in Inspector
+- [x] Human review
 
 ### Phase 3: Remaining coverage
 
@@ -70,17 +70,17 @@ Details for each task (acceptance criteria, verification, files) are in [`todo.m
 
 ### Checkpoint C: Feature-complete
 
-- [ ] Coverage ≥ 90% on `dcm-client.ts` and `tools/`
-- [ ] Success criteria 1–4 from SPEC.md pass
+- [x] Coverage ≥ 90% on `dcm-client.ts` and `tools/`
+- [x] Success criteria 1–4 from SPEC.md pass
 
 ### Phase 4: Ship
 
-- [ ] Task 10: README and client setup, then sandbox smoke test
+- [x] Task 10: README and client setup, then sandbox smoke test
 
 ### Checkpoint D: Done
 
-- [ ] All six SPEC.md success criteria met (5 and 6 checked manually on the sandbox)
-- [ ] Ready for review
+- [x] All six SPEC.md success criteria met (5 and 6 checked manually on the sandbox)
+- [x] Ready for review
 
 ## Parallelization
 
