@@ -52,7 +52,7 @@ Details for each task (acceptance criteria, verification, files) are in [`todo.m
 
 ### Phase 2: Case-centric slices
 
-- [ ] Task 4: Case tools (`xbit_list_cases`, `xbit_get_case`, `xbit_find_case_by_number`)
+- [x] Task 4: Case tools (`xbit_list_cases`, `xbit_get_case`, `xbit_find_case_by_number`)
 - [ ] Task 5: Evidence and chain-of-custody tools
 - [ ] Task 6: Memo and expense tools (with `caseId` routing)
 

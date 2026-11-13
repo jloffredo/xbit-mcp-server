@@ -49,7 +49,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
 
 ## Phase 2: Case-centric slices
 
-- [ ] **Task 4: Case tools** (S)
+- [x] **Task 4: Case tools** (S)
   - Description: In `src/tools/cases.ts`, add `xbit_list_cases` (pagination + `fullResponse?` → `/api/v1/case`), `xbit_get_case` (`caseId` int + `fullResponse?` → `/api/v1/case/{caseId}`), and `xbit_find_case_by_number` (`caseNumber` non-empty string → `/api/v1/case/by-case-number/{encodeURIComponent(caseNumber)}`). The descriptions explain the difference between case id and case number.
   - Acceptance:
     - Each tool requests the expected path and query (e.g. `fullResponse: true` → `full-response=true`).

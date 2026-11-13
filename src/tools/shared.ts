@@ -34,6 +34,19 @@ export const paginationShape = {
   sortDirection: z.enum(["asc", "desc"]).optional(),
 };
 
+/** Numeric DCM record id. */
+export const idSchema = z.number().int().positive();
+
+/** DCM's internal case id: always an integer, never the case number. */
+export const caseIdSchema = idSchema.describe(
+  "Numeric DCM case id (not the case number). If you only have a case number, resolve it with xbit_find_case_by_number first.",
+);
+
+export const fullResponseSchema = z
+  .boolean()
+  .optional()
+  .describe("Ask DCM for the full record (full-response=true).");
+
 export interface Pagination {
   start: number;
   length: number;
