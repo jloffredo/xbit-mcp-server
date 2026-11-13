@@ -64,7 +64,7 @@ Details for each task (acceptance criteria, verification, files) are in [`todo.m
 
 ### Phase 3: Remaining coverage
 
-- [ ] Task 7: Admin and inventory tools (users, agencies, assets, grants, forensic tools, logs)
+- [x] Task 7: Admin and inventory tools (users, agencies, assets, grants, forensic tools, logs)
 - [ ] Task 8: `xbit_get_lookup` and `xbit_get_form_schema`
 - [ ] Task 9: Catalogue guarantees (exactly 25 tools, readOnlyHint, all 50 GET ops covered, GET-only guard, truncation)
 

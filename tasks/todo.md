@@ -88,7 +88,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
 
 ## Phase 3: Remaining coverage
 
-- [ ] **Task 7: Admin and inventory tools** (M)
+- [x] **Task 7: Admin and inventory tools** (M)
   - Description: Create `src/tools/admin.ts` with `xbit_list_users` (pagination + `roleId?` → `/api/v1/user/by-role/{roleId}`, which also takes pagination), `xbit_get_user`, `xbit_list_agencies`, `xbit_get_agency`, `xbit_list_assets`, `xbit_get_asset`, `xbit_list_grants`, `xbit_get_grant`, `xbit_list_forensic_tools`, `xbit_get_forensic_tool`, and `xbit_list_logs` (pagination + `method?`, `url?`, `userId?` → `method`, `url`, `user-id`). Register in `server.ts`.
   - Acceptance:
     - Each of the 11 tools requests its expected path and query. This is tested in a table (one parametrized test).

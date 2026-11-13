@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { DcmClient } from "./dcm-client.js";
+import { registerAdminTools } from "./tools/admin.js";
 import { registerCaseTools } from "./tools/cases.js";
 import { registerEvidenceTools } from "./tools/evidence.js";
 import { registerRecordTools } from "./tools/records.js";
@@ -15,5 +16,6 @@ export function createServer(dcm: DcmClient): McpServer {
   registerCaseTools(server, dcm);
   registerEvidenceTools(server, dcm);
   registerRecordTools(server, dcm);
+  registerAdminTools(server, dcm);
   return server;
 }
