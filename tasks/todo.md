@@ -29,7 +29,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
   - Files: `src/dcm-client.ts`, `tests/dcm-client.test.ts`
   - Depends on: 1
 
-- [ ] **Task 3: Server skeleton, stdio entrypoint, and `xbit_whoami` end to end** (M)
+- [x] **Task 3: Server skeleton, stdio entrypoint, and `xbit_whoami` end to end** (M)
   - Description: Write `src/tools/shared.ts` with the pagination zod shape (start ≥ 0 default 0, length 1–100 default 25, sortBy, sortDirection), `toApiQuery()` for camelCase-to-API key mapping, `toResult(fn, ctx)` for error mapping per the SPEC table plus ~100 KB truncation, and the `READ_ONLY` annotations constant. Write `src/server.ts` with `createServer(dcm)` and `src/tools/cases.ts` with `xbit_whoami` → `/api/v1/me`. `src/index.ts` loads config (on failure: stderr message, `process.exit(1)`), then builds the client and server and connects `StdioServerTransport`. `tests/helpers.ts` provides a stub fetch that records requests and returns canned JSON or a status, plus `connect()`, which links an MCP `Client` to the server over `InMemoryTransport`. Check the installed SDK's exported API before writing any of this.
   - Acceptance:
     - Calling `xbit_whoami` through the in-memory client returns the stubbed `/api/v1/me` JSON. A stubbed 401 returns `isError: true` with the 401 message.
