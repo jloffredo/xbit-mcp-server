@@ -68,7 +68,7 @@ Standard verify for every task: `npm run typecheck && npm test` (plus `npm run b
   - Files: `src/tools/evidence.ts`, `src/server.ts`, `tests/tools.evidence.test.ts`
   - Depends on: 3
 
-- [ ] **Task 6: Memo and expense tools** (S)
+- [x] **Task 6: Memo and expense tools** (S)
   - Description: Create `src/tools/records.ts` with `xbit_list_memos` (pagination + `caseId?`), `xbit_get_memo` (`id`), `xbit_list_expenses` (pagination + `caseId?`) and `xbit_get_expense` (`id`). When a `caseId` is given, route to `/api/v1/memo/case/{caseId}` or `/api/v1/expense/case/{caseId}`. Those endpoints take no pagination, so the description says the pagination inputs are ignored there. Register in `server.ts`.
   - Acceptance:
     - With no `caseId`, `/api/v1/memo?start=…` is requested. With `caseId: 12`, `/api/v1/memo/case/12` is requested and no pagination query is sent. Same for expenses.
