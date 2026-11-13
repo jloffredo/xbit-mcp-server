@@ -11,28 +11,33 @@ export const READ_ONLY = {
 
 export const MAX_TEXT_LENGTH = 100_000;
 
-/** Pagination inputs shared by every list tool. */
-export const paginationShape = {
-  start: z
-    .number()
-    .int()
-    .min(0)
-    .default(0)
-    .describe("Zero-based index of the first item to return."),
-  length: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .default(25)
-    .describe("Number of items to return (1-100)."),
-  sortBy: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("Field to sort by. DCM defaults to id."),
-  sortDirection: z.enum(["asc", "desc"]).optional(),
-};
+/** Pagination inputs for list tools, with a configurable default page size. */
+export function paginationShapeWith(defaultLength: number) {
+  return {
+    start: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .describe("Zero-based index of the first item to return."),
+    length: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(defaultLength)
+      .describe(`Number of items to return (1-100, default ${defaultLength}).`),
+    sortBy: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Field to sort by. DCM defaults to id."),
+    sortDirection: z.enum(["asc", "desc"]).optional(),
+  };
+}
+
+/** Pagination inputs shared by record list tools (default page size 25). */
+export const paginationShape = paginationShapeWith(25);
 
 /** Numeric DCM record id. */
 export const idSchema = z.number().int().positive();

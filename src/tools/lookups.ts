@@ -6,7 +6,7 @@ import {
   errorResult,
   idSchema,
   paginationQuery,
-  paginationShape,
+  paginationShapeWith,
   toResult,
 } from "./shared.js";
 
@@ -60,6 +60,9 @@ export const LOOKUPS = {
   roles: { path: "/api/v1/role", paginated: false },
 } as const satisfies Record<string, Lookup>;
 
+// Reference lists are usually short, so default to the API's max page.
+const LOOKUP_PAGE_SIZE = 100;
+
 type LookupKind = keyof typeof LOOKUPS;
 const LOOKUP_KINDS = Object.keys(LOOKUPS) as [LookupKind, ...LookupKind[]];
 
@@ -82,8 +85,11 @@ export function registerLookupTools(server: McpServer, dcm: DcmClient) {
       title: "Get lookup list",
       description:
         "Fetch a DCM reference list to resolve ids and codes on other records: case types and permissions, evidence types, chain-of-custody intake/exchange/disposal types and reasons, expense types/departments/consumables/labor, memo types, exam results, forensic software, agency states, groups and roles. " +
-        "Pagination applies to case_types, coc_*, exam_results, forensic_software and groups; it is ignored for the other kinds, which return the full list.",
-      inputSchema: { kind: z.enum(LOOKUP_KINDS), ...paginationShape },
+        "Pagination (default 100 items) applies to case_types, coc_*, exam_results, forensic_software and groups; it is ignored for the other kinds, which return the full list.",
+      inputSchema: {
+        kind: z.enum(LOOKUP_KINDS),
+        ...paginationShapeWith(LOOKUP_PAGE_SIZE),
+      },
       annotations: READ_ONLY,
     },
     async ({ kind, ...page }) => {

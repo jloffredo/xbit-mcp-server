@@ -14,7 +14,7 @@ afterEach(async () => {
   conn = undefined;
 });
 
-const PAGE = "?start=0&length=25";
+const PAGE = "?start=0&length=100";
 
 describe("xbit_get_lookup", () => {
   it.each([
