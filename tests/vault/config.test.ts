@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { ConfigError } from "../../src/config.js";
-import { loadVaultConfig } from "../../src/vault/config.js";
+import { loadVaultConfig, loadVaultDbConfig } from "../../src/vault/config.js";
 
 const PASSWORD = "p@ss:CANARY/pw";
 const MASTER = randomBytes(32).toString("base64");
@@ -170,5 +170,44 @@ describe("loadVaultConfig", () => {
     // The real value is still there for the driver.
     expect(config.db.password).toBe(PASSWORD);
     expect({ ...config.db }.password).toBe(PASSWORD);
+  });
+});
+
+describe("loadVaultDbConfig (used by db:migrate)", () => {
+  it("needs only the DB variables, not the master keys", () => {
+    const db = loadVaultDbConfig({ VAULT_DB_URL: DB_URL, VAULT_DB_TLS: "off" });
+    expect(db).toMatchObject({
+      host: "db.internal",
+      port: 3307,
+      user: "vault",
+      database: "xbit_vault",
+      tls: { mode: "off" },
+      poolSize: 10,
+    });
+    expect(db.password).toBe(PASSWORD);
+    expect(JSON.stringify(db)).not.toContain("CANARY");
+  });
+
+  it("ignores master key and inactivity variables entirely", () => {
+    expect(() =>
+      loadVaultDbConfig({
+        VAULT_DB_URL: DB_URL,
+        VAULT_MASTER_KEYS: "garbage",
+        VAULT_INACTIVITY_DAYS: "-5",
+      }),
+    ).not.toThrow();
+  });
+
+  it("reports only DB problems", () => {
+    let text = "";
+    try {
+      loadVaultDbConfig({ VAULT_DB_TLS: "maybe" });
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigError);
+      text = (err as Error).message;
+    }
+    expect(text).toContain("- VAULT_DB_URL is required");
+    expect(text).toContain("- VAULT_DB_TLS ");
+    expect(text).not.toContain("VAULT_MASTER_KEYS");
   });
 });

@@ -25,3 +25,11 @@ export class VaultUnavailableError extends Error {
     super("Vault storage is unavailable", options);
   }
 }
+
+/**
+ * The database schema doesn't match this build, or a migration could not run.
+ * Messages may name versions and migration file names, which are not secret.
+ */
+export class VaultSchemaError extends Error {
+  override name = "VaultSchemaError";
+}

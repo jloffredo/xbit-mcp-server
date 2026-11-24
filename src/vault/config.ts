@@ -114,31 +114,43 @@ const MasterKeys = z
     }
   });
 
+const dbFields = {
+  VAULT_DB_URL: DbUrl,
+  VAULT_DB_TLS: z
+    .enum(["required", "off"], { error: "must be 'required' or 'off'" })
+    .optional(),
+  VAULT_DB_TLS_CA: CaPath.optional(),
+  VAULT_DB_POOL_SIZE: intInRange(1, 1000).optional(),
+};
+
+function checkTlsCombination(
+  env: { VAULT_DB_TLS?: "required" | "off"; VAULT_DB_TLS_CA?: Buffer },
+  ctx: z.RefinementCtx,
+) {
+  if (env.VAULT_DB_TLS === "off" && env.VAULT_DB_TLS_CA) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["VAULT_DB_TLS_CA"],
+      message: "must not be set when VAULT_DB_TLS is off",
+    });
+  }
+}
+
+const DbEnvSchema = z.object(dbFields).superRefine(checkTlsCombination);
+
 const EnvSchema = z
   .object({
-    VAULT_DB_URL: DbUrl,
-    VAULT_DB_TLS: z
-      .enum(["required", "off"], { error: "must be 'required' or 'off'" })
-      .optional(),
-    VAULT_DB_TLS_CA: CaPath.optional(),
-    VAULT_DB_POOL_SIZE: intInRange(1, 1000).optional(),
+    ...dbFields,
     VAULT_MASTER_KEYS: MasterKeys,
     VAULT_INACTIVITY_DAYS: intInRange(1, 3650).optional(),
   })
-  .superRefine((env, ctx) => {
-    if (env.VAULT_DB_TLS === "off" && env.VAULT_DB_TLS_CA) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["VAULT_DB_TLS_CA"],
-        message: "must not be set when VAULT_DB_TLS is off",
-      });
-    }
-  });
+  .superRefine(checkTlsCombination);
 
-export function loadVaultConfig(
-  env: Record<string, string | undefined> = process.env,
-): VaultConfig {
-  const parsed = EnvSchema.safeParse(env);
+function parseOrThrow<T>(
+  schema: z.ZodType<T>,
+  env: Record<string, string | undefined>,
+): T {
+  const parsed = schema.safeParse(env);
   if (!parsed.success) {
     const problems = parsed.error.issues.map(
       (issue) => `  - ${String(issue.path[0])} ${issue.message}`,
@@ -147,22 +159,40 @@ export function loadVaultConfig(
       `Invalid vault configuration:\n${problems.join("\n")}`,
     );
   }
-  const e = parsed.data;
+  return parsed.data;
+}
+
+function toDbConfig(e: z.infer<typeof DbEnvSchema>): VaultDbConfig {
   const tls: VaultDbTls =
     e.VAULT_DB_TLS === "off"
       ? { mode: "off" }
       : e.VAULT_DB_TLS_CA
         ? { mode: "required", ca: e.VAULT_DB_TLS_CA }
         : { mode: "required" };
+  return redactPassword({
+    ...e.VAULT_DB_URL,
+    tls,
+    poolSize: e.VAULT_DB_POOL_SIZE ?? 10,
+  });
+}
+
+/** Everything the vault needs at runtime. */
+export function loadVaultConfig(
+  env: Record<string, string | undefined> = process.env,
+): VaultConfig {
+  const e = parseOrThrow(EnvSchema, env);
   return {
-    db: redactPassword({
-      ...e.VAULT_DB_URL,
-      tls,
-      poolSize: e.VAULT_DB_POOL_SIZE ?? 10,
-    }),
+    db: toDbConfig(e),
     masterKeys: e.VAULT_MASTER_KEYS,
     inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180,
   };
+}
+
+/** Only the VAULT_DB_* settings, for db:migrate, which never needs the master keys. */
+export function loadVaultDbConfig(
+  env: Record<string, string | undefined> = process.env,
+): VaultDbConfig {
+  return toDbConfig(parseOrThrow(DbEnvSchema, env));
 }
 
 /**

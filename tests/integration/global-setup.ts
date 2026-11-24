@@ -1,9 +1,14 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { TestProject } from "vitest/node";
+import {
+  applyMigrations,
+  DEFAULT_MIGRATIONS_DIR,
+} from "../../src/vault/migrations.js";
+import { createMigrationConnection } from "../../src/vault/mysql-connect.js";
 
 const run = promisify(execFile);
 
@@ -15,6 +20,8 @@ const composeArgs = ["compose", "-f", join(root, "compose.test.yaml")];
 declare module "vitest" {
   export interface ProvidedContext {
     vaultTestDbUrl: string;
+    /** Root on the TLS server, for tests that create throwaway databases. */
+    vaultTestRootUrl: string;
     vaultTestNoTlsDbUrl: string;
     vaultTestCaPath: string;
     vaultTestOtherCaPath: string;
@@ -36,7 +43,28 @@ export default async function setup(project: TestProject) {
     "vaultTestNoTlsDbUrl",
     `mysql://${creds}@127.0.0.1:${noTlsPort}/xbit_vault_test`,
   );
+  project.provide(
+    "vaultTestRootUrl",
+    `mysql://root:root-test-only@127.0.0.1:${tlsPort}/`,
+  );
   project.provide("vaultTestCaPath", join(certDir, "ca.pem"));
+
+  // Migrate the shared database as the restricted `vault` user, through the
+  // same code path as `npm run db:migrate`.
+  const conn = await createMigrationConnection({
+    host: "127.0.0.1",
+    port: tlsPort,
+    user: "vault",
+    password: "vault-test-only",
+    database: "xbit_vault_test",
+    tls: { mode: "required", ca: await readFile(join(certDir, "ca.pem")) },
+    poolSize: 1,
+  });
+  try {
+    await applyMigrations(conn, DEFAULT_MIGRATIONS_DIR);
+  } finally {
+    await conn.end();
+  }
   project.provide("vaultTestOtherCaPath", join(certDir, "other-ca.pem"));
 
   return async () => {
