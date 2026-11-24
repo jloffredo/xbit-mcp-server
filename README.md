@@ -166,6 +166,72 @@ Errors come back as tool results with `isError: true`, and the server keeps runn
 
 Responses over ~100 KB are truncated with a note to page with `start` / `length`.
 
+## Vault (multi-user mode)
+
+> **In progress.** The vault stores each DCM user's API key, encrypted, behind a private capability URL. The HTTP transport and portal that use it are not built yet (see [`CAPABILITIES.md`](CAPABILITIES.md)), so the stdio server above does not use the vault. This section covers running its database and maintenance commands. The design is in [`SPEC-key-vault.md`](SPEC-key-vault.md).
+
+### Vault configuration
+
+| Variable                | Needed by                      | Description                                                                                                       |
+| ----------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `VAULT_DB_URL`          | all                            | `mysql://user:pass@host:3306/dbname`. Percent-encode special characters in the password. No query string.         |
+| `VAULT_DB_TLS`          | all                            | `required` (default) or `off`. Keep `required` in production, even on a private network.                          |
+| `VAULT_DB_TLS_CA`       | all                            | Path to a PEM CA bundle, if the MySQL certificate comes from a private CA. The certificate is always verified.    |
+| `VAULT_DB_POOL_SIZE`    | server                         | Connection pool size (default `10`)                                                                               |
+| `VAULT_INACTIVITY_DAYS` | server, `vault:purge-inactive` | Days without use before an entry expires and its URL stops working (default `180`)                                |
+| `VAULT_MASTER_KEYS`     | server, `vault:rekey`          | `id:base64key[,id:base64key…]`. The first key encrypts; the others only decrypt. Ids are unique integers 1–65535. |
+
+`db:migrate` and `vault:purge-inactive` never read `VAULT_MASTER_KEYS`, so don't give it to them. None of the commands prints the DB password, a key or a token.
+
+Generate a master key (32 random bytes, base64) and store it in your secret manager, not in the repository:
+
+```sh
+openssl rand -base64 32
+# VAULT_MASTER_KEYS="1:<that value>"
+```
+
+Losing every master key makes every stored API key unreadable. Users would have to register again.
+
+### Database setup
+
+MySQL 8.4 (the version the tests run against). Create a database and two users:
+
+- **Migrations** need `CREATE`, `ALTER`, `INDEX`, `SELECT` and `INSERT` on the vault database.
+- **The server** at runtime needs only `SELECT`, `INSERT`, `UPDATE` and `DELETE`.
+
+Then apply the schema, after `npm run build`:
+
+```sh
+npm run db:migrate   # prints "Applied vault migrations: 1, 2", or "Vault schema is up to date"
+```
+
+Run it again after each upgrade. It is safe to run from several hosts at once. The server refuses to start if the schema is behind or ahead of the build, and it never migrates on its own.
+
+### Daily purge of inactive entries
+
+Entries unused for `VAULT_INACTIVITY_DAYS` already stop working when someone tries them. This job deletes the rest, writing an `expired` audit event for each. Run it daily, e.g. from cron with the env vars in a root-only file:
+
+```cron
+15 3 * * * cd /opt/xbit-mcp-server && set -a && . /etc/xbit-vault/purge.env && npm run --silent vault:purge-inactive
+```
+
+It prints `purged N inactive entries` and exits 0. It can be re-run safely.
+
+### Rotating the master key
+
+1. Generate a new key and put it **first**, keeping the old one, on every server instance, then restart them:
+   `VAULT_MASTER_KEYS="2:<new>,1:<old>"`
+2. Re-encrypt every stored key with the new one:
+   ```sh
+   npm run vault:rekey
+   # re-encrypted 120 entries with key 2; 0 changed concurrently; 0 could not be decrypted
+   ```
+   - If it reports entries that **changed concurrently**, an instance was still on the old ring. Re-run it once every instance has restarted.
+   - If it reports entries that **could not be decrypted**, it exits 1. Do **not** remove the old key until you have found out why.
+3. Once `vault:rekey` reports 0 re-encrypted, 0 changed and 0 undecryptable, remove the old key and restart the servers: `VAULT_MASTER_KEYS="2:<new>"`.
+
+Users' capability URLs keep working throughout. Rekeying doesn't count as use, so it doesn't extend any entry's expiry.
+
 ## Development
 
 ```sh

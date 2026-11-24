@@ -219,7 +219,7 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
 
 ## Phase 4: Operations and guarantees
 
-- [ ] **Task 10: `vault:purge-inactive` and `vault:rekey` commands** (M)
+- [x] **Task 10: `vault:purge-inactive` and `vault:rekey` commands** (M)
   - Description:
     - `src/vault/purge-inactive.ts`: load the config, call `store.purgeInactive` in batches of 500 until it returns 0, print `purged N inactive entries`, exit 0. On error, print a fixed message and exit 1.
     - `src/vault/rekey.ts`: repeatedly call `listNotEncryptedWith(activeId, 100)`. For each row, `open` with its key, `seal` with the active key and call `reencrypt`. Print the counts of re-encrypted and skipped rows.
@@ -231,8 +231,17 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
   - Verify: `npm run test:integration -- tests/integration/commands.test.ts`; `npm run build && node --env-file=<test env> dist/vault/purge-inactive.js` against the compose DB
   - Files: `src/vault/purge-inactive.ts`, `src/vault/rekey.ts`, `src/vault/index.ts`, `tests/integration/commands.test.ts` (plus `package.json` scripts)
   - Depends on: 8
+  - Done 2026-11-24.
+    - Interface changes, both safety fixes:
+      - `listNotEncryptedWith(masterKeyId, afterId, limit)` pages by id, so rows that can't be decrypted can't loop forever.
+      - `reencrypt(id, from, to)` is a compare-and-swap on the old ciphertext's IV, so an app instance still on the old ring that replaces a user's key mid-rotation can't have that key overwritten.
+    - Maintenance lives in `src/vault/maintenance.ts` (`purgeInactiveEntries`, `rekeyEntries`), not on `KeyVault`. Purge reads `loadVaultPurgeConfig` (DB settings and inactivity days only), never the master keys.
+    - `rekeyEntries` returns `{ reencrypted, changedConcurrently, undecryptable }`. The CLI exits 1 if any row is undecryptable, telling the operator not to remove the old key. Rekey isn't activity: no audit event, and `key_updated_at` is unchanged.
+    - The MySQL purge picks candidates with an unlocked scan, then expires each one through `expireIfInactive`, with its locked re-check.
+    - Shared CLI error handling moved to `src/vault/cli.ts`; `migrate.ts` now uses it, with unchanged output.
+    - Mutation checks: each of these is caught: MySQL or memory CAS ignoring the IV, purge SQL without `COALESCE` (never-used entries would never be purged), rekey touching `key_updated_at`, the rekey CLI exiting 0 with undecryptable rows, and the rekey cursor never advancing. That last one first hung the suite (an in-memory loop starves Vitest's timer), so every A9 rekey now runs through a bounded store wrapper that fails fast.
 
-- [ ] **Task 11: Leak guard, import boundary, coverage thresholds, README** (S)
+- [x] **Task 11: Leak guard, import boundary, coverage thresholds, README** (S)
   - Description:
     - `tests/vault/leak-guard.test.ts` triggers every error path (bad input, integrity failure, store failure whose driver error carries the canary in `message` and `sql`, and config errors) with canary values. It asserts that no canary appears in `message`, `stack` or `String(err)`, or in any console output captured during the test.
     - `tests/vault/boundary.test.ts` scans `src/**/*.ts` outside `src/vault/` for imports of `vault/` other than `vault/index.js`.
@@ -242,13 +251,20 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
     - The leak-guard and boundary tests pass, and the boundary test fails if a temporary bad import is added. Check this manually, then remove the import.
     - `npm test -- --coverage` shows at least 90% of lines in `src/vault/**`.
     - The README section's commands match `package.json`.
-  - Verify: `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build`
+  - Verify: `npm run typecheck && npm test -- --coverage && npm run test:integration -- --coverage && npm run build`
   - Files: `tests/vault/leak-guard.test.ts`, `tests/vault/boundary.test.ts`, `vitest.config.ts`, `README.md`
   - Depends on: 10
+  - Done 2026-11-24.
+    - Leak guard: 33 tests drive input, integrity, store-failure (canaries in the driver error's `message`, `sql` and `sqlMessage`, and a thrown string), maintenance, config and CLI paths. Console output is captured through `util.format`, i.e. what a terminal would show, including `cause`. `err.cause` itself is excluded by design: it keeps the raw driver error, so callers must log `err.message`, never the error object.
+    - Mutation checks, all caught: `VaultUnavailableError` appending the cause's message, `runCli` printing the error object, the user-id input error echoing the value, config errors echoing the env value.
+    - Boundary test: scans `src/` outside `src/vault/` for static, type, re-export, side-effect and dynamic imports. It also tests the checker itself on 11 bad and 5 good imports. A temporary `src/zz-boundary-probe.ts` importing `./vault/crypto.js` made it fail; removed.
+    - Coverage is split across the two runs, because the MySQL files only run under integration: `npm test -- --coverage` enforces 90% on `src/vault/` except `mysql-store`, `mysql-connect` and `migrations` (at 99.2%), and `npm run test:integration -- --coverage` enforces 90% on those three (at 94.1%). The three CLI entrypoints are excluded. SPEC Testing Strategy and Success Criterion 1 updated to match.
+    - SPEC: the Store layer bullet still described `INSERT … ON DUPLICATE KEY UPDATE`; corrected to the row-lock-and-retry design that was built. Migration privileges now include `SELECT`/`INSERT` on `schema_migrations`.
 
 ### Checkpoint: Complete
 
-- [ ] All 8 Success Criteria in `SPEC-key-vault.md` verified
-- [ ] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green
-- [ ] Update `CAPABILITIES.md` to mark key-vault as done
-- [ ] Review with the human, then write the `http-transport` and `portal-api` specs
+- [x] All 8 Success Criteria in `SPEC-key-vault.md` verified
+- [x] `npm run typecheck && npm test -- --coverage && npm run test:integration -- --coverage && npm run build` green
+- [x] Update `CAPABILITIES.md` to mark key-vault as done
+- [x] Reviewed and approved 2026-11-24
+- [ ] Next: write the `http-transport` and `portal-api` specs

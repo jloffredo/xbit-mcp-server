@@ -32,10 +32,6 @@ const copyRow = (r: VaultRow): VaultRow => ({
   lastUsedAt: r.lastUsedAt && new Date(r.lastUsedAt),
 });
 
-function notYet(task: string): never {
-  throw new Error(`memory-store: implemented in ${task}`);
-}
-
 export class MemoryVaultStore implements VaultStore {
   readonly #rows = new Map<number, VaultRow>(); // by dcmUserId
   readonly #audit: AuditRecord[] = [];
@@ -126,8 +122,21 @@ export class MemoryVaultStore implements VaultStore {
     return false;
   }
 
-  async purgeInactive(): Promise<number> {
-    return notYet("Task 10");
+  async purgeInactive(
+    inactiveBefore: Date,
+    at: Date,
+    limit: number,
+  ): Promise<number> {
+    this.#open();
+    const candidates = [...this.#rows.values()]
+      .filter((r) => isInactive(r, inactiveBefore))
+      .sort((a, b) => a.id - b.id)
+      .slice(0, limit);
+    let expired = 0;
+    for (const row of candidates) {
+      if (await this.expireIfInactive(row.id, inactiveBefore, at)) expired++;
+    }
+    return expired;
   }
 
   async touch(id: number, at: Date, ifOlderThan: Date): Promise<void> {
@@ -140,12 +149,37 @@ export class MemoryVaultStore implements VaultStore {
     }
   }
 
-  async listNotEncryptedWith(): Promise<VaultRow[]> {
-    return notYet("Task 10");
+  async listNotEncryptedWith(
+    masterKeyId: number,
+    afterId: number,
+    limit: number,
+  ): Promise<VaultRow[]> {
+    this.#open();
+    return [...this.#rows.values()]
+      .filter((r) => r.sealed.masterKeyId !== masterKeyId && r.id > afterId)
+      .sort((a, b) => a.id - b.id)
+      .slice(0, limit)
+      .map(copyRow);
   }
 
-  async reencrypt(): Promise<boolean> {
-    return notYet("Task 10");
+  async reencrypt(
+    id: number,
+    from: SealedKey,
+    to: SealedKey,
+  ): Promise<boolean> {
+    this.#open();
+    for (const row of this.#rows.values()) {
+      if (row.id !== id) continue;
+      if (
+        row.sealed.masterKeyId !== from.masterKeyId ||
+        !row.sealed.iv.equals(from.iv)
+      ) {
+        return false;
+      }
+      row.sealed = copySealed(to);
+      return true;
+    }
+    return false;
   }
 
   async close(): Promise<void> {

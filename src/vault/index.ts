@@ -18,9 +18,18 @@ export {
   VaultSchemaError,
   VaultUnavailableError,
 };
-export { loadVaultConfig, loadVaultDbConfig } from "./config.js";
+export {
+  loadVaultConfig,
+  loadVaultDbConfig,
+  loadVaultPurgeConfig,
+} from "./config.js";
 export type { VaultConfig, VaultDbConfig } from "./config.js";
 export { createMysqlVaultStore } from "./mysql-store.js";
+export {
+  purgeInactiveEntries,
+  rekeyEntries,
+  type RekeyResult,
+} from "./maintenance.js";
 export type { MasterKeyRing } from "./crypto.js";
 export type { VaultStore } from "./store.js";
 

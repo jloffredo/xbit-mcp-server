@@ -141,15 +141,4 @@ describe("MySQL store specifics", () => {
     );
     await expect(vault.status(7)).rejects.toThrow(VaultUnavailableError);
   });
-
-  it("keeps the methods owned by Task 10 explicitly unimplemented", async () => {
-    const store = await createMysqlVaultStore(testDbConfig());
-    try {
-      await expect(
-        store.purgeInactive(new Date(), new Date(), 1),
-      ).rejects.toThrow(/Task 10/);
-    } finally {
-      await store.close();
-    }
-  });
 });

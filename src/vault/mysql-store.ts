@@ -48,10 +48,6 @@ function toRow(r: RowDataPacket): VaultRow {
   };
 }
 
-function notYet(task: string): never {
-  throw new Error(`mysql-store: implemented in ${task}`);
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class MysqlVaultStore implements VaultStore {
@@ -159,8 +155,28 @@ export class MysqlVaultStore implements VaultStore {
     });
   }
 
-  async purgeInactive(): Promise<number> {
-    return notYet("Task 10");
+  async purgeInactive(
+    inactiveBefore: Date,
+    at: Date,
+    limit: number,
+  ): Promise<number> {
+    // Find candidates without locking (a full scan, fine for a daily job on a
+    // table with one row per user), then expire each one in its own
+    // transaction with the same locked re-check as expireIfInactive.
+    const [rows] = await this.#pool.query<RowDataPacket[]>(
+      `SELECT id FROM vault_entries
+        WHERE GREATEST(COALESCE(last_used_at, token_issued_at),
+                       key_updated_at, token_issued_at) < ?
+        ORDER BY id LIMIT ?`,
+      [inactiveBefore, limit],
+    );
+    let expired = 0;
+    for (const r of rows) {
+      if (await this.expireIfInactive(Number(r["id"]), inactiveBefore, at)) {
+        expired++;
+      }
+    }
+    return expired;
   }
 
   async touch(id: number, at: Date, ifOlderThan: Date): Promise<void> {
@@ -171,12 +187,33 @@ export class MysqlVaultStore implements VaultStore {
     );
   }
 
-  async listNotEncryptedWith(): Promise<VaultRow[]> {
-    return notYet("Task 10");
+  async listNotEncryptedWith(
+    masterKeyId: number,
+    afterId: number,
+    limit: number,
+  ): Promise<VaultRow[]> {
+    const [rows] = await this.#pool.query<RowDataPacket[]>(
+      `SELECT ${COLUMNS} FROM vault_entries
+        WHERE master_key_id <> ? AND id > ? ORDER BY id LIMIT ?`,
+      [masterKeyId, afterId, limit],
+    );
+    return rows.map(toRow);
   }
 
-  async reencrypt(): Promise<boolean> {
-    return notYet("Task 10");
+  async reencrypt(
+    id: number,
+    from: SealedKey,
+    to: SealedKey,
+  ): Promise<boolean> {
+    // A single UPDATE is atomic. The IV is unique per encryption, so matching
+    // it proves the row still holds exactly the ciphertext we decrypted.
+    const [result] = await this.#pool.query<ResultSetHeader>(
+      `UPDATE vault_entries
+          SET key_ciphertext = ?, key_iv = ?, key_tag = ?, master_key_id = ?
+        WHERE id = ? AND master_key_id = ? AND key_iv = ?`,
+      [...sealedValues(to), id, from.masterKeyId, from.iv],
+    );
+    return result.affectedRows === 1;
   }
 
   async close(): Promise<void> {

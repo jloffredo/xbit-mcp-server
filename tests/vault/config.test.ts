@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { ConfigError } from "../../src/config.js";
-import { loadVaultConfig, loadVaultDbConfig } from "../../src/vault/config.js";
+import {
+  loadVaultConfig,
+  loadVaultDbConfig,
+  loadVaultPurgeConfig,
+} from "../../src/vault/config.js";
 
 const PASSWORD = "p@ss:CANARY/pw";
 const MASTER = randomBytes(32).toString("base64");
@@ -209,5 +213,33 @@ describe("loadVaultDbConfig (used by db:migrate)", () => {
     expect(text).toContain("- VAULT_DB_URL is required");
     expect(text).toContain("- VAULT_DB_TLS ");
     expect(text).not.toContain("VAULT_MASTER_KEYS");
+  });
+});
+
+describe("loadVaultPurgeConfig (used by vault:purge-inactive)", () => {
+  it("reads the DB settings and inactivity days, never the master keys", () => {
+    const config = loadVaultPurgeConfig({
+      VAULT_DB_URL: DB_URL,
+      VAULT_INACTIVITY_DAYS: "30",
+      VAULT_MASTER_KEYS: "garbage",
+    });
+    expect(config.db.database).toBe("xbit_vault");
+    expect(config.inactivityDays).toBe(30);
+    expect(Object.keys(config).sort()).toEqual(["db", "inactivityDays"]);
+  });
+
+  it("defaults inactivity to 180 days, matching the app", () => {
+    expect(loadVaultPurgeConfig({ VAULT_DB_URL: DB_URL }).inactivityDays).toBe(
+      180,
+    );
+  });
+
+  it("rejects bad inactivity days", () => {
+    expect(() =>
+      loadVaultPurgeConfig({
+        VAULT_DB_URL: DB_URL,
+        VAULT_INACTIVITY_DAYS: "0",
+      }),
+    ).toThrow(/VAULT_INACTIVITY_DAYS/);
   });
 });

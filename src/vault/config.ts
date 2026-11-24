@@ -136,13 +136,21 @@ function checkTlsCombination(
   }
 }
 
+const inactivityField = {
+  VAULT_INACTIVITY_DAYS: intInRange(1, 3650).optional(),
+};
+
 const DbEnvSchema = z.object(dbFields).superRefine(checkTlsCombination);
+
+const PurgeEnvSchema = z
+  .object({ ...dbFields, ...inactivityField })
+  .superRefine(checkTlsCombination);
 
 const EnvSchema = z
   .object({
     ...dbFields,
     VAULT_MASTER_KEYS: MasterKeys,
-    VAULT_INACTIVITY_DAYS: intInRange(1, 3650).optional(),
+    ...inactivityField,
   })
   .superRefine(checkTlsCombination);
 
@@ -186,6 +194,14 @@ export function loadVaultConfig(
     masterKeys: e.VAULT_MASTER_KEYS,
     inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180,
   };
+}
+
+/** For vault:purge-inactive: DB settings and inactivity days, never the master keys. */
+export function loadVaultPurgeConfig(
+  env: Record<string, string | undefined> = process.env,
+): { db: VaultDbConfig; inactivityDays: number } {
+  const e = parseOrThrow(PurgeEnvSchema, env);
+  return { db: toDbConfig(e), inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180 };
 }
 
 /** Only the VAULT_DB_* settings, for db:migrate, which never needs the master keys. */

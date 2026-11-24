@@ -90,7 +90,11 @@ export function createKeyVault(deps: {
 - AES-256-GCM through `node:crypto`. Each encryption gets a fresh random 12-byte IV and a 16-byte tag.
 - **AAD** is `"xbit-key-vault:v1:" + dcmUserId`. This binds each ciphertext to its own row, which is what gives A8.
 - **The master key ring** comes from `VAULT_MASTER_KEYS="<id>:<base64>,<id>:<base64>"`. The first entry is the active key and encrypts all new data. The others are used for decryption only. Every row records the `master_key_id` that encrypted it.
-- **`vault:rekey`** re-encrypts every row whose `master_key_id` isn't the active one, one row per transaction, and prints counts only. It can be re-run safely.
+- **`vault:rekey`** re-encrypts every row whose `master_key_id` isn't the active one, one row at a time, and prints counts only. It can be re-run safely.
+  - Each write is a compare-and-swap on the row's exact old ciphertext (its IV is unique per encryption). If the user's key changed meanwhile, for example sealed by an app instance still running the old ring, the row is left alone and counted as "changed concurrently". Rekey never overwrites a newer key with an older one.
+  - Rows are paged by id, so a row that can't be decrypted (an unknown key id or tampering) is counted once, and the run still finishes. If any row can't be decrypted, the command exits 1 and says not to remove the old key.
+  - Re-encryption isn't user activity: `key_updated_at` and therefore expiry are unchanged, and it writes no audit event.
+- **Maintenance needs the least secrets.** `vault:purge-inactive` reads only `VAULT_DB_*` and `VAULT_INACTIVITY_DAYS`, never the master keys. `vault:rekey` reads `VAULT_DB_*` and `VAULT_MASTER_KEYS`. Both live in `src/vault/maintenance.ts` (`purgeInactiveEntries`, `rekeyEntries`), separate from the `KeyVault` API that the portal and transport use.
 
 ### Schema (migration `0001_vault_entries.sql`)
 
@@ -142,7 +146,7 @@ All timestamps are UTC, set by the app (`now()`) so tests can control them.
 `VaultStore` is a narrow interface that holds bytes, not secrets: rows with ciphertext and hashes. `createKeyVault` does all the crypto and token handling on top of it.
 
 - `MysqlVaultStore` (`mysql2/promise` pool) is the only production implementation. Every query is parameterized.
-- Concurrent upserts are handled with `INSERT … ON DUPLICATE KEY UPDATE`, which updates only the key columns. `affectedRows` tells a create from an update (A7).
+- Every change runs in one transaction with its audit insert, and locks the user's row first (`SELECT … FOR UPDATE`). Two concurrent first registrations race on the `dcm_user_id` unique index: the loser gets `ER_DUP_ENTRY`, and the whole transaction is retried (as it is on `ER_LOCK_DEADLOCK`), up to 5 attempts with jittered backoff. The retry finds the winner's row and updates its key (A7).
 - `resolve` updates `last_used_at` only when the stored value is NULL or more than 5 minutes old. That keeps each MCP request to at most one extra write per user per 5 minutes.
 - The vault itself caches nothing. Whether `http-transport` caches resolved entries in memory is decided in that module's spec.
 
@@ -152,7 +156,7 @@ All timestamps are UTC, set by the app (`now()`) so tests can control them.
 - `npm run db:migrate` takes `GET_LOCK('xbit_vault_migrate:<database>', 30)` so several instances can't migrate the same database at once. It then applies the pending files in order. A version is recorded in `schema_migrations` only after its file has fully succeeded.
 - **MySQL DDL is not transactional**: every `CREATE`/`ALTER` commits immediately. So each migration file holds **one** DDL statement, and a failure can never leave a half-applied file behind. The runner's own connection is the only one opened with `multipleStatements`; the app pool never has it.
 - `db:migrate` reads only the `VAULT_DB_*` variables (through `loadVaultDbConfig`). It never needs the master keys.
-- The DB user that runs `db:migrate` needs `CREATE`, `ALTER` and `INDEX` on the vault database. The app at runtime needs only `SELECT`, `INSERT`, `UPDATE` and `DELETE`.
+- The DB user that runs `db:migrate` needs `CREATE`, `ALTER` and `INDEX` on the vault database, plus `SELECT` and `INSERT` for `schema_migrations`. The app at runtime needs only `SELECT`, `INSERT`, `UPDATE` and `DELETE`.
 - Migrations are forward-only. No down migrations.
 - On startup, `createMysqlVaultStore` checks that the newest applied version matches the newest file. If not, it fails with a fixed-string error telling the operator to run `db:migrate`. The server never migrates on its own.
 
@@ -251,7 +255,7 @@ async resolve(token) {
   - The inactivity boundary works with an injected `now()`: at exactly 180 days minus 1 ms the entry resolves, and at 180 days plus 1 ms it is expired. A key replacement racing the expiry of an inactive entry ends with exactly one `expired` event, the old token dead, and one live entry with a new token and the new key.
   - TLS: with `VAULT_DB_TLS=required`, connecting to a server that doesn't offer TLS fails with a fixed message. Compose runs MySQL with a generated self-signed certificate, and `VAULT_DB_TLS_CA` points to it, so the happy path also runs over TLS.
 - **Leak guard:** a test triggers every error path with a known canary key and token. It asserts that the canary appears in no `message`, `stack` or `String(err)`, and in nothing the vault writes to console.
-- **Coverage:** at least 90% of lines in `src/vault/**`, excluding the `migrate.ts` and `rekey.ts` entrypoints, which integration tests cover. These thresholds are added to `vitest.config.ts`.
+- **Coverage:** at least 90% of lines in `src/vault/**`, excluding the `migrate.ts`, `rekey.ts` and `purge-inactive.ts` entrypoints, which integration tests run as child processes. The files that need MySQL (`mysql-store.ts`, `mysql-connect.ts`, `migrations.ts`) are measured by `npm run test:integration -- --coverage` (threshold in `vitest.integration.config.ts`); the rest by `npm test -- --coverage` (threshold in `vitest.config.ts`).
 
 ## Boundaries
 
@@ -276,7 +280,7 @@ async resolve(token) {
 
 ## Success Criteria
 
-1. `npm run typecheck`, `npm test` and `npm run test:integration` pass, with vault coverage of at least 90% of lines.
+1. `npm run typecheck`, `npm test -- --coverage` and `npm run test:integration -- --coverage` pass, with vault coverage of at least 90% of lines in each run's files.
 2. The contract suite (A1–A12) passes against both the in-memory store and MySQL 8.4.
 3. The plaintext-scan integration test finds no plaintext key or token anywhere in `vault_entries`.
 4. The leak-guard test passes: the canary key and token appear in no error or log output.

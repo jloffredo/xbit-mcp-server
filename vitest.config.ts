@@ -1,5 +1,9 @@
 import { defineConfig } from "vitest/config";
 
+/** Vault files that need MySQL; their threshold lives in vitest.integration.config.ts. */
+export const VAULT_DB_FILES =
+  "src/vault/{mysql-store,mysql-connect,migrations}.ts";
+
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
@@ -8,11 +12,15 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      exclude: ["src/index.ts"],
-      // SPEC.md "Testing Strategy": >= 90% lines on the client and tools.
+      // Entrypoints. The vault commands run as child processes in
+      // tests/integration/commands.test.ts and migrations.test.ts, where v8
+      // coverage can't see them.
+      exclude: ["src/index.ts", "src/vault/{migrate,rekey,purge-inactive}.ts"],
+      // SPEC.md and SPEC-key-vault.md "Testing Strategy": >= 90% lines.
       thresholds: {
         "src/dcm-client.ts": { lines: 90 },
         "src/tools/**": { lines: 90 },
+        "src/vault/!(mysql-store|mysql-connect|migrations).ts": { lines: 90 },
       },
     },
   },

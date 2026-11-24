@@ -20,6 +20,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:migrate": "node dist/vault/migrate.js",
+    "vault:purge-inactive": "node dist/vault/purge-inactive.js",
+    "vault:rekey": "node dist/vault/rekey.js",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write ."

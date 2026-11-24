@@ -70,17 +70,34 @@ export interface VaultStore {
     at: Date,
   ): Promise<boolean>;
 
-  /** Expire up to `limit` inactive entries (audit `expired` each). Returns how many. */
+  /**
+   * Expire up to `limit` inactive entries, each atomically and re-checked
+   * under its row lock like expireIfInactive (audit `expired` each). Returns
+   * how many were expired; 0 means none are left.
+   */
   purgeInactive(inactiveBefore: Date, at: Date, limit: number): Promise<number>;
 
   /** Set last_used_at = at, but only if it is NULL or older than `ifOlderThan`. */
   touch(id: number, at: Date, ifOlderThan: Date): Promise<void>;
 
-  /** Rows sealed with any master key other than `masterKeyId` (for rekey). */
-  listNotEncryptedWith(masterKeyId: number, limit: number): Promise<VaultRow[]>;
+  /**
+   * Rows sealed with any master key other than `masterKeyId`, with id greater
+   * than `afterId`, in id order (for rekey). Paging by id means rows that
+   * can't be re-encrypted are never returned again.
+   */
+  listNotEncryptedWith(
+    masterKeyId: number,
+    afterId: number,
+    limit: number,
+  ): Promise<VaultRow[]>;
 
-  /** Swap in a re-sealed key, only if the row is still sealed with `fromKeyId`. */
-  reencrypt(id: number, fromKeyId: number, sealed: SealedKey): Promise<boolean>;
+  /**
+   * Compare-and-swap: replace the key material with `to` only if the row still
+   * holds exactly `from` (matched by master key id and IV, which is unique per
+   * encryption). False if the key changed meanwhile. Not an audit event, and
+   * not user activity: key_updated_at is untouched.
+   */
+  reencrypt(id: number, from: SealedKey, to: SealedKey): Promise<boolean>;
 
   close(): Promise<void>;
 }

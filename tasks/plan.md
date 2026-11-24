@@ -40,12 +40,13 @@ Build `src/vault/`: an encrypted, MySQL-backed store of DCM API keys. It hands o
     touch(id: number, at: Date, ifOlderThan: Date): Promise<void>;
     listNotEncryptedWith(
       masterKeyId: number,
+      afterId: number, // Task 10: page by id so undecryptable rows can't loop
       limit: number,
     ): Promise<VaultRow[]>;
     reencrypt(
       id: number,
-      fromKeyId: number,
-      sealed: SealedKey,
+      from: SealedKey, // Task 10: compare-and-swap on the exact old ciphertext
+      to: SealedKey,
     ): Promise<boolean>;
     close(): Promise<void>;
   }
@@ -109,12 +110,12 @@ T1 doesn't depend on T2–T6, so the two can run in parallel. T7 needs both chai
 
 ### Phase 4: Operations and guarantees
 
-- [ ] Task 10: `vault:purge-inactive` (A12) and `vault:rekey` (A9) commands
-- [ ] Task 11: Leak guard, import-boundary test, coverage thresholds, README "Vault" section
+- [x] Task 10: `vault:purge-inactive` (A12) and `vault:rekey` (A9) commands
+- [x] Task 11: Leak guard, import-boundary test, coverage thresholds, README "Vault" section
 
 ### Checkpoint: Complete
 
-- [ ] All 8 Success Criteria in `SPEC-key-vault.md` met; ready for review and for the `http-transport` and `portal-api` specs
+- [x] All 8 Success Criteria in `SPEC-key-vault.md` met; ready for review and for the `http-transport` and `portal-api` specs
 
 ## Risks and Mitigations
 

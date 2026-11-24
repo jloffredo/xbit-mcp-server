@@ -9,6 +9,10 @@ import {
 } from "../../src/vault/index.js";
 import type { AuditRecord, VaultStore } from "../../src/vault/store.js";
 import { hashToken, isWellFormedToken } from "../../src/vault/token.js";
+import {
+  purgeInactiveEntries,
+  rekeyEntries,
+} from "../../src/vault/maintenance.js";
 
 // Behavior every VaultStore must support, written against the public KeyVault
 // API (SPEC-key-vault.md, A1–A12). Run by vault.memory.test.ts (in-memory fake)
@@ -592,6 +596,210 @@ export function runVaultContract(
         expect(after?.tokenHash.equals(hashToken(token))).toBe(true);
         expect(after?.tokenIssuedAt).toEqual(before?.tokenIssuedAt);
         expect(await events()).toEqual([[ALICE, "created"]]);
+      });
+    });
+
+    describe("A12: purgeInactiveEntries", () => {
+      const DAY = 86_400_000;
+      const purge = (batchSize?: number) =>
+        purgeInactiveEntries({
+          store: h.store,
+          inactivityDays: 180,
+          now: () => new Date(clock),
+          batchSize,
+        });
+
+      it("deletes only inactive entries, one `expired` event each, and is re-runnable", async () => {
+        for (const id of [1, 2, 3]) await vault.upsertKey(id, `old-${id}`);
+        clock = new Date(T0.getTime() + 100 * DAY);
+        const live: string[] = [];
+        for (const id of [4, 5]) {
+          const r = await vault.upsertKey(id, `live-${id}`);
+          if (r.status === "created") live.push(r.token);
+        }
+        clock = new Date(T0.getTime() + 181 * DAY);
+
+        expect(await purge()).toBe(3);
+        for (const id of [1, 2, 3]) {
+          expect(await h.store.findByUserId(id)).toBeNull();
+        }
+        for (const token of live)
+          expect(await vault.resolve(token)).not.toBeNull();
+        const expired = (await h.auditEvents()).filter(
+          (e) => e.event === "expired",
+        );
+        expect(expired.map((e) => e.dcmUserId).sort()).toEqual([1, 2, 3]);
+        expect(
+          expired.every((e) => e.occurredAt.getTime() === clock.getTime()),
+        ).toBe(true);
+
+        expect(await purge()).toBe(0);
+        expect(
+          (await h.auditEvents()).filter((e) => e.event === "expired"),
+        ).toHaveLength(3);
+      });
+
+      it("works through more entries than one batch", async () => {
+        for (let id = 1; id <= 7; id++) await vault.upsertKey(id, "k");
+        clock = new Date(T0.getTime() + 181 * DAY);
+        expect(await purge(3)).toBe(7);
+        expect(await purge(3)).toBe(0);
+      });
+
+      it("store.purgeInactive respects its limit", async () => {
+        for (let id = 1; id <= 4; id++) await vault.upsertKey(id, "k");
+        const cutoff = new Date(T0.getTime() + 1);
+        expect(await h.store.purgeInactive(cutoff, cutoff, 3)).toBe(3);
+        expect(await h.store.purgeInactive(cutoff, cutoff, 3)).toBe(1);
+        expect(await h.store.purgeInactive(cutoff, cutoff, 3)).toBe(0);
+      });
+    });
+
+    describe("A9: rekeyEntries", () => {
+      const oldB64 = randomBytes(32).toString("base64");
+      const newB64 = randomBytes(32).toString("base64");
+      const oldRing = parseMasterKeyRing(`1:${oldB64}`);
+      const rotated = parseMasterKeyRing(`2:${newB64},1:${oldB64}`);
+      const newOnly = parseMasterKeyRing(`2:${newB64}`);
+      const vaultWith = (ring: typeof oldRing) =>
+        createKeyVault({
+          store: h.store,
+          masterKeys: ring,
+          inactivityDays: 180,
+          now: () => new Date(clock),
+        });
+
+      // Every rekey in these tests goes through this: it fails fast instead of
+      // hanging if rekey stops making progress (an in-memory loop never
+      // yields to Vitest's timeout timer).
+      let listCalls = 0;
+      const rekey = (
+        opts: Omit<Parameters<typeof rekeyEntries>[0], "store">,
+      ) => {
+        listCalls = 0;
+        const bounded = new Proxy(h.store, {
+          get(target, prop, receiver) {
+            const value: unknown = Reflect.get(target, prop, receiver);
+            if (typeof value !== "function") return value;
+            return (...args: unknown[]) => {
+              if (prop === "listNotEncryptedWith" && ++listCalls > 20) {
+                throw new Error("rekey is not making progress");
+              }
+              return (value as (...a: unknown[]) => unknown).apply(
+                target,
+                args,
+              );
+            };
+          },
+        });
+        return rekeyEntries({ ...opts, store: bounded });
+      };
+
+      async function seed(ids: number[]) {
+        const old = vaultWith(oldRing);
+        const tokens = new Map<number, string>();
+        for (const id of ids) {
+          const r = await old.upsertKey(id, `key-${id}`);
+          if (r.status === "created") tokens.set(id, r.token);
+        }
+        return tokens;
+      }
+
+      it("moves every entry to the active key; the old key can then be dropped", async () => {
+        const tokens = await seed([1, 2, 3]);
+        const before = await vault.status(1);
+        advance(MINUTE);
+
+        expect(await rekey({ masterKeys: rotated })).toEqual({
+          reencrypted: 3,
+          changedConcurrently: 0,
+          undecryptable: 0,
+        });
+        for (const id of [1, 2, 3]) {
+          expect((await h.store.findByUserId(id))?.sealed.masterKeyId).toBe(2);
+        }
+        // Not user activity: timestamps and expiry unchanged, no audit event.
+        // Checked before resolving below, because resolving is activity.
+        const after = await vault.status(1);
+        expect(after?.keyUpdatedAt).toEqual(before?.keyUpdatedAt);
+        expect(after?.expiresAt).toEqual(before?.expiresAt);
+        expect((await h.auditEvents()).map((e) => e.event)).toEqual([
+          "created",
+          "created",
+          "created",
+        ]);
+        const fresh = vaultWith(newOnly);
+        for (const [id, token] of tokens) {
+          expect(await fresh.resolve(token)).toEqual({
+            dcmUserId: id,
+            apiKey: `key-${id}`,
+          });
+        }
+
+        expect(await rekey({ masterKeys: rotated })).toEqual({
+          reencrypted: 0,
+          changedConcurrently: 0,
+          undecryptable: 0,
+        });
+      });
+
+      it("counts undecryptable rows once and still finishes, across batches", async () => {
+        await seed([1, 2, 3, 4, 5]);
+        for (const id of [1, 3, 5]) await h.corruptCiphertext(id);
+        expect(await rekey({ masterKeys: rotated, batchSize: 2 })).toEqual({
+          reencrypted: 2,
+          changedConcurrently: 0,
+          undecryptable: 3,
+        });
+        expect(listCalls).toBe(4); // pages of 2, 2, 1, then an empty page
+        // The corrupted rows keep their old key id, so the operator sees them.
+        expect((await h.store.findByUserId(1))?.sealed.masterKeyId).toBe(1);
+        expect((await h.store.findByUserId(2))?.sealed.masterKeyId).toBe(2);
+      });
+
+      it("counts rows whose key id is missing from the ring as undecryptable", async () => {
+        await seed([1]);
+        const unrelated = parseMasterKeyRing(
+          `3:${randomBytes(32).toString("base64")}`,
+        );
+        expect(await rekey({ masterKeys: unrelated })).toEqual({
+          reencrypted: 0,
+          changedConcurrently: 0,
+          undecryptable: 1,
+        });
+      });
+
+      it("never overwrites a key that changed after it was read", async () => {
+        const tokens = await seed([1]);
+        const [stale] = await h.store.listNotEncryptedWith(2, 0, 10);
+        // An app instance still on the old ring replaces the user's key.
+        await vaultWith(oldRing).upsertKey(1, "brand-new-key");
+
+        const resealed = {
+          ...stale!.sealed,
+          masterKeyId: 2,
+          iv: Buffer.alloc(12, 7),
+        };
+        expect(
+          await h.store.reencrypt(stale!.id, stale!.sealed, resealed),
+        ).toBe(false);
+        expect(await vaultWith(rotated).resolve(tokens.get(1)!)).toEqual({
+          dcmUserId: 1,
+          apiKey: "brand-new-key",
+        });
+      });
+
+      it("listNotEncryptedWith pages by id and skips rows on the given key", async () => {
+        await seed([1, 2, 3]);
+        await rekey({ masterKeys: rotated });
+        await seed([4, 5, 6]); // these are on key 1
+        const page1 = await h.store.listNotEncryptedWith(2, 0, 2);
+        expect(page1.map((r) => r.dcmUserId)).toEqual([4, 5]);
+        const page2 = await h.store.listNotEncryptedWith(2, page1[1]!.id, 2);
+        expect(page2.map((r) => r.dcmUserId)).toEqual([6]);
+        expect(await h.store.listNotEncryptedWith(2, page2[0]!.id, 2)).toEqual(
+          [],
+        );
       });
     });
 
