@@ -1,0 +1,43 @@
+# Throwaway MySQL servers for `npm run test:integration` (see SPEC-key-vault.md).
+# Started and torn down by tests/integration/global-setup.ts. Do not use for anything else:
+# the credentials below are test-only, data lives on tmpfs, and ports bind to loopback only.
+name: xbit-vault-test
+
+x-mysql: &mysql
+  image: mysql:8.4
+  environment:
+    MYSQL_ROOT_PASSWORD: root-test-only
+    MYSQL_DATABASE: xbit_vault_test
+    MYSQL_USER: vault
+    MYSQL_PASSWORD: vault-test-only
+  tmpfs:
+    - /var/lib/mysql
+  healthcheck:
+    # The entrypoint's init server runs with --skip-networking, so a TCP ping only
+    # succeeds once the real server is up. `ping` reports "alive" even without credentials.
+    test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+    interval: 2s
+    timeout: 5s
+    retries: 60
+
+services:
+  # TLS-only server using the certs generated into tests/integration/.certs/.
+  mysql:
+    <<: *mysql
+    command:
+      - --ssl-ca=/certs/ca.pem
+      - --ssl-cert=/certs/server-cert.pem
+      - --ssl-key=/certs/server-key.pem
+      - --require-secure-transport=ON
+    volumes:
+      - ./tests/integration/.certs:/certs:ro
+    ports:
+      - "127.0.0.1::3306"
+
+  # Server with TLS disabled, to prove VAULT_DB_TLS=required refuses it.
+  mysql-notls:
+    <<: *mysql
+    command:
+      - --tls-version=
+    ports:
+      - "127.0.0.1::3306"
