@@ -34,7 +34,7 @@ Give the rest of the system one small, hard-to-misuse API for:
 - A8. Swapping ciphertext between two rows, or changing any byte of it, makes `resolve` throw `VaultIntegrityError` instead of returning the wrong user's key.
 - A9. After the master key is rotated and `vault:rekey` has run, every entry decrypts with the new key and the old key can be removed from env.
 - A10. Every change writes one audit event **in the same transaction** as the change itself: `created`, `key_replaced`, `token_reissued`, `revoked` or `expired`. A call that changes nothing writes no event (for example `revoke` or `reissueToken` with no entry). Audit rows contain only `dcmUserId`, the event and a timestamp.
-- A11. An entry with no activity for `VAULT_INACTIVITY_DAYS` days (default **180**) is treated as revoked: `resolve` returns `null`, deletes the entry and writes an `expired` event. Activity means the latest of `last_used_at`, `key_updated_at` and `token_issued_at`. So using the URL, replacing the key or reissuing the token each restarts the clock. Every operation treats an inactive entry that hasn't been purged yet as absent. `upsertKey` expires it (writing an `expired` event) and then creates a fresh entry with a **new** token, so the old URL never comes back. `reissueToken` returns `null`, and `status` returns `null`.
+- A11. An entry with no activity for `VAULT_INACTIVITY_DAYS` days (default **180**) is treated as revoked: `resolve` returns `null`, deletes the entry and writes an `expired` event. Activity means the latest of `last_used_at`, `key_updated_at` and `token_issued_at`. So using the URL, replacing the key or reissuing the token each restarts the clock. Every operation treats an inactive entry that hasn't been purged yet as absent. `upsertKey` expires it (writing an `expired` event) and then creates a fresh entry with a **new** token, so the old URL never comes back. `reissueToken` returns `null`, `status` returns `null`, and `revoke` expires the entry (writing `expired`, not `revoked`) and returns `false`.
 - A12. `npm run vault:purge-inactive` deletes every inactive entry, writes one `expired` event for each and prints only the count. It can be re-run safely, so it works as a daily cron job. The check in `resolve` (A11) makes sure a stale URL stops working even if the job never runs.
 
 ## Public API
@@ -72,7 +72,7 @@ export function createKeyVault(deps: {
 **Input rules (checked with zod, rejected with `VaultInputError`):**
 
 - `dcmUserId` must be a positive integer up to 2³²−1.
-- `apiKey` must be 1–1024 characters. It is stored exactly as given, with no trimming.
+- `apiKey` must be 1–1024 characters and at most 2048 bytes as UTF-8, so its ciphertext fits `VARBINARY(2048)` (GCM ciphertext is the same length as the plaintext). It is stored exactly as given, with no trimming.
 - In `resolve`, a token that fails the format check returns `null` rather than throwing, so the HTTP layer can't tell a malformed token from an unknown one.
 
 **Errors:** `VaultInputError`, `VaultIntegrityError` (a ciphertext fails to authenticate, or a key id isn't in the ring) and `VaultUnavailableError` (DB connection or query failure, with the driver error kept only as `cause`). Every message is a fixed string. None of them ever contains a token, token hash, API key, ciphertext, DB URL or SQL parameter.

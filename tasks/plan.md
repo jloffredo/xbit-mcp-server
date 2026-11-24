@@ -28,7 +28,7 @@ Build `src/vault/`: an encrypted, MySQL-backed store of DCM API keys. It hands o
     ): Promise<boolean>;
     delete(dcmUserId: number, at: Date): Promise<boolean>; // writes 'revoked'
     expireIfInactive(
-      id: bigint,
+      id: number,
       inactiveBefore: Date,
       at: Date,
     ): Promise<boolean>; // writes 'expired'
@@ -37,13 +37,13 @@ Build `src/vault/`: an encrypted, MySQL-backed store of DCM API keys. It hands o
       at: Date,
       limit: number,
     ): Promise<number>;
-    touch(id: bigint, at: Date, ifOlderThan: Date): Promise<void>;
+    touch(id: number, at: Date, ifOlderThan: Date): Promise<void>;
     listNotEncryptedWith(
       masterKeyId: number,
       limit: number,
     ): Promise<VaultRow[]>;
     reencrypt(
-      id: bigint,
+      id: number,
       fromKeyId: number,
       sealed: SealedKey,
     ): Promise<boolean>;
@@ -89,13 +89,13 @@ T1 doesn't depend on T2–T6, so the two can run in parallel. T7 needs both chai
 
 ### Phase 2: Vault behavior against the in-memory store
 
-- [ ] Task 4: `VaultStore` interface, in-memory fake, `createKeyVault` with `upsertKey` and `resolve`, contract suite (A1, A2, A5, A8, A10 partial)
-- [ ] Task 5: `reissueToken`, `revoke`, `status` (A3, A4, A6, A10 complete)
-- [ ] Task 6: inactivity expiry in every operation (A11, `expiresAt`)
+- [x] Task 4: `VaultStore` interface, in-memory fake, `createKeyVault` with `upsertKey` and `resolve`, contract suite (A1, A2, A5, A8, A10 partial)
+- [x] Task 5: `reissueToken`, `revoke`, `status` (A3, A4, A6, A10 complete)
+- [x] Task 6: inactivity expiry in every operation (A11, `expiresAt`)
 
 ### Checkpoint B
 
-- [ ] The full contract suite passes against the fake; vault behavior is complete; review the API with the human before writing SQL
+- [x] The full contract suite passes against the fake; vault behavior is complete; review the API with the human before writing SQL
 
 ### Phase 3: MySQL
 

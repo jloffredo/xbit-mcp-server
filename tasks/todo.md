@@ -72,7 +72,7 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
 
 ## Phase 2: Vault behavior against the in-memory store
 
-- [ ] **Task 4: Store interface, in-memory fake, `createKeyVault` with `upsertKey` and `resolve`** (M)
+- [x] **Task 4: Store interface, in-memory fake, `createKeyVault` with `upsertKey` and `resolve`** (M)
   - Description:
     - Define the final `VaultStore` interface and row types in `src/vault/store.ts`, with the full method list from `plan.md`.
     - Implement `tests/vault/memory-store.ts`. It must be atomic per method, record audit events, truncate dates to milliseconds and enforce uniqueness on `dcmUserId` and `tokenHash`.
@@ -90,8 +90,15 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
   - Verify: `npm test -- tests/vault/`
   - Files: `src/vault/store.ts`, `src/vault/index.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts`, `tests/vault/vault.memory.test.ts`
   - Depends on: 2, 3
+  - Done 2026-11-24. Differences from the plan:
+    - Row ids are `number`, not `bigint`. They stay far below 2^53, and the MySQL store will read them as numbers.
+    - A8 (tampering) and user isolation are in the shared contract suite, not memory-only, so MySQL is held to them too. The suite reaches the underlying data through a `StoreHarness` (`auditEvents`, `swapSealedKeys`, `corruptCiphertext`).
+    - The memory store throws "implemented in Task N" for methods whose behavior later tasks add (`replaceToken`, `delete`, `expireIfInactive`, `purgeInactive`, `listNotEncryptedWith`, `reencrypt`).
+    - Spec change: `apiKey` is also limited to 2048 UTF-8 bytes, so it fits `VARBINARY(2048)`.
+    - Also done: `loadVaultConfig`'s `db` object redacts its password in JSON, `inspect` and `String()`.
+    - Mutation checks: each of these is caught by at least one test: constant AAD, token returned on update, driver errors passed through, malformed token reaching the store, no touch throttle, no byte limit, touch before the integrity check.
 
-- [ ] **Task 5: `reissueToken`, `revoke`, `status`** (S)
+- [x] **Task 5: `reissueToken`, `revoke`, `status`** (S)
   - Description: `reissueToken` generates a token and calls `store.replaceToken`, returning the token or `null`. `revoke` calls `store.delete`. `status` reads by user id and maps the row to `VaultEntryStatus`, which holds timestamps only.
   - Acceptance:
     - A3: after a reissue the old token resolves to `null` and the new one resolves. Reissuing for an unknown user returns `null`.
@@ -101,8 +108,9 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
   - Verify: `npm test -- tests/vault/`
   - Files: `src/vault/index.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts`
   - Depends on: 4
+  - Done 2026-11-24. `status` builds its result field by field, so new row fields can't leak through it. The memory store's `replaceToken` already returns false for inactive rows, per the interface; Task 6 tests that. Mutation checks: each of these is caught: reissue returning a token when nothing was replaced, `status` spreading the whole row, `expiresAt` computed from `createdAt`, the store logging a no-op revoke, the store not logging a reissue, not updating `tokenIssuedAt`, or not replacing the hash.
 
-- [ ] **Task 6: Inactivity expiry** (S)
+- [x] **Task 6: Inactivity expiry** (S)
   - Description:
     - Every operation computes `inactiveBefore = now − inactivityDays` and passes it to the store.
     - When `resolve` finds an inactive row, it calls `store.expireIfInactive` and returns `null`.
@@ -116,12 +124,17 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
   - Verify: `npm test -- tests/vault/`
   - Files: `src/vault/index.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts`
   - Depends on: 5
+  - Done 2026-11-24.
+    - Spec change (A11): `revoke` on an inactive entry deletes it as `expired`, not `revoked`, and returns `false`. If a concurrent change made the entry active again, it falls through and revokes it normally.
+    - No change to the store interface: `revoke` checks inactivity in the vault, then calls `expireIfInactive` or `delete`.
+    - The two race branches (`expireIfInactive` declining) are covered with a `RacingStore` subclass in `vault.memory.test.ts`.
+    - Mutation checks: each of these is caught: no inactivity check in `resolve`, `<=` instead of `<` at the boundary, last use or reissue not counting as activity, `status` ignoring inactivity, revoking an inactive entry as `revoked`, and ignoring a lost race.
 
 ### Checkpoint B
 
-- [ ] The full contract suite (A1–A6, A8, A10, A11) passes against the fake; `npm run typecheck && npm test` green
-- [ ] Review the `KeyVault` API and `VaultStore` interface with the human before writing SQL
-- [ ] Commit
+- [x] The full contract suite (A1–A6, A8, A10, A11) passes against the fake; `npm run typecheck && npm test` green
+- [x] Review the `KeyVault` API and `VaultStore` interface with the human before writing SQL
+- [x] Commit
 
 ---
 
