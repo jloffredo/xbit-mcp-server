@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { ConfigError } from "../../src/config.js";
 import { loadVaultConfig } from "../../src/vault/config.js";
@@ -155,8 +156,19 @@ describe("loadVaultConfig", () => {
     expect(text).not.toContain(encodeURIComponent(PASSWORD));
   });
 
-  it("keeps master key bytes hidden when the whole config is serialized", () => {
+  it("keeps the DB password and master keys out of logs and JSON", () => {
     const config = loadVaultConfig(base);
-    expect(JSON.stringify(config)).not.toContain(MASTER);
+    for (const text of [
+      JSON.stringify(config),
+      inspect(config, { depth: 10 }),
+      String(config.db),
+    ]) {
+      expect(text).not.toContain(MASTER);
+      expect(text).not.toContain("CANARY");
+    }
+    expect(JSON.stringify(config.db)).toContain('"password":"[redacted]"');
+    // The real value is still there for the driver.
+    expect(config.db.password).toBe(PASSWORD);
+    expect({ ...config.db }.password).toBe(PASSWORD);
   });
 });

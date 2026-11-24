@@ -155,8 +155,27 @@ export function loadVaultConfig(
         ? { mode: "required", ca: e.VAULT_DB_TLS_CA }
         : { mode: "required" };
   return {
-    db: { ...e.VAULT_DB_URL, tls, poolSize: e.VAULT_DB_POOL_SIZE ?? 10 },
+    db: redactPassword({
+      ...e.VAULT_DB_URL,
+      tls,
+      poolSize: e.VAULT_DB_POOL_SIZE ?? 10,
+    }),
     masterKeys: e.VAULT_MASTER_KEYS,
     inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180,
   };
+}
+
+/**
+ * Make the DB settings safe to log: JSON, util.inspect and String() show
+ * `password: "[redacted]"`. The helpers are non-enumerable, so `db.password`
+ * and spreads still carry the real value for the driver. A spread copy loses
+ * the redaction, so pass `db` itself around, not copies.
+ */
+function redactPassword(db: VaultDbConfig): VaultDbConfig {
+  const safe = () => ({ ...db, password: "[redacted]" });
+  return Object.defineProperties(db, {
+    toJSON: { value: safe },
+    toString: { value: () => JSON.stringify(safe()) },
+    [Symbol.for("nodejs.util.inspect.custom")]: { value: safe },
+  });
 }
