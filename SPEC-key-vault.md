@@ -149,7 +149,10 @@ All timestamps are UTC, set by the app (`now()`) so tests can control them.
 ### Migrations
 
 - SQL files go in `migrations/NNNN_name.sql`. A `schema_migrations(version, applied_at)` table records which have run.
-- `npm run db:migrate` takes `GET_LOCK('xbit_vault_migrate', 30)` so several instances can't migrate at once. It then applies the pending files in order, each in its own transaction.
+- `npm run db:migrate` takes `GET_LOCK('xbit_vault_migrate:<database>', 30)` so several instances can't migrate the same database at once. It then applies the pending files in order. A version is recorded in `schema_migrations` only after its file has fully succeeded.
+- **MySQL DDL is not transactional**: every `CREATE`/`ALTER` commits immediately. So each migration file holds **one** DDL statement, and a failure can never leave a half-applied file behind. The runner's own connection is the only one opened with `multipleStatements`; the app pool never has it.
+- `db:migrate` reads only the `VAULT_DB_*` variables (through `loadVaultDbConfig`). It never needs the master keys.
+- The DB user that runs `db:migrate` needs `CREATE`, `ALTER` and `INDEX` on the vault database. The app at runtime needs only `SELECT`, `INSERT`, `UPDATE` and `DELETE`.
 - Migrations are forward-only. No down migrations.
 - On startup, `createMysqlVaultStore` checks that the newest applied version matches the newest file. If not, it fails with a fixed-string error telling the operator to run `db:migrate`. The server never migrates on its own.
 
@@ -244,8 +247,8 @@ async resolve(token) {
   - The startup version check fails when a migration is pending.
   - A7 passes with 20 parallel upserts.
   - After a full A1–A4 cycle, no row or column in `vault_entries` or `vault_audit_events` holds the plaintext key or the plaintext token. The test dumps both tables and searches them for the plaintext.
-  - If the change fails partway through a transaction, no audit event is left behind (A10). The test forces a failure after the audit insert and checks that both tables are unchanged.
-  - The inactivity boundary works with an injected `now()`: at exactly 180 days minus 1 ms the entry resolves, and at 180 days plus 1 ms it is expired. A key replacement and an expiry running concurrently end with a live entry and no `expired` event.
+  - If the change fails partway through a transaction, nothing is left behind (A10). Test-only MySQL triggers force the failure inside the store's real transaction, so production code has no test hooks. One trigger rejects the audit insert, and the test checks the entry change rolled back. Another rejects the entry change, and the test checks no audit row remains.
+  - The inactivity boundary works with an injected `now()`: at exactly 180 days minus 1 ms the entry resolves, and at 180 days plus 1 ms it is expired. A key replacement racing the expiry of an inactive entry ends with exactly one `expired` event, the old token dead, and one live entry with a new token and the new key.
   - TLS: with `VAULT_DB_TLS=required`, connecting to a server that doesn't offer TLS fails with a fixed message. Compose runs MySQL with a generated self-signed certificate, and `VAULT_DB_TLS_CA` points to it, so the happy path also runs over TLS.
 - **Leak guard:** a test triggers every error path with a known canary key and token. It asserts that the canary appears in no `message`, `stack` or `String(err)`, and in nothing the vault writes to console.
 - **Coverage:** at least 90% of lines in `src/vault/**`, excluding the `migrate.ts` and `rekey.ts` entrypoints, which integration tests cover. These thresholds are added to `vitest.config.ts`.

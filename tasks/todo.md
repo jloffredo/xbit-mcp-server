@@ -140,7 +140,7 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
 
 ## Phase 3: MySQL
 
-- [ ] **Task 7: Migration runner, `0001`/`0002`, `db:migrate`, schema version check** (M)
+- [x] **Task 7: Migration runner, `0001`/`0002`, `db:migrate`, schema version check** (M)
   - Description:
     - Add `migrations/0001_vault_entries.sql` and `0002_vault_audit_events.sql`, both exactly as written in the spec.
     - `src/vault/migrations.ts` provides `applyMigrations(pool, dir)`:
@@ -160,8 +160,17 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
   - Verify: `npm run test:integration -- tests/integration/migrations.test.ts`; `npm run build`
   - Files: `migrations/0001_vault_entries.sql`, `migrations/0002_vault_audit_events.sql`, `src/vault/migrations.ts`, `src/vault/migrate.ts`, `tests/integration/migrations.test.ts` (plus `package.json` scripts and files)
   - Depends on: 1, 3
+  - Done 2026-11-24.
+    - Spec changes: MySQL DDL isn't transactional, so it's one DDL statement per file, recorded only after it succeeds. The lock is per database (`xbit_vault_migrate:<db>`). `db:migrate` reads only `VAULT_DB_*` through the new `loadVaultDbConfig`. Documented the privileges needed for migrating and at runtime.
+    - New `VaultSchemaError`.
+    - `src/vault/mysql-connect.ts` builds every mysql2 connection: verified TLS 1.2+, UTC. The app pool never allows multiple statements; only the migration connection does.
+    - `listMigrations` rejects gaps, duplicates, badly named files and empty files.
+    - `assertSchemaCurrent` also detects a database newer than the build.
+    - global-setup migrates the shared test DB as the restricted `vault` user. The migration tests use throwaway databases created as root.
+    - The CLI is tested end to end: a fresh DB, re-running as a no-op, no master keys needed, a wrong password giving `db:migrate failed (ER_ACCESS_DENIED_ERROR)` with exit 1, missing env, and no secrets in the output.
+    - Mutation checks: each of these is caught: no lock, recording the version before running the SQL, the CLI printing the raw driver error.
 
-- [ ] **Task 8: `MysqlVaultStore` passes the contract suite** (M)
+- [x] **Task 8: `MysqlVaultStore` passes the contract suite** (M)
   - Description:
     - Implement `createMysqlVaultStore(config)` in `src/vault/mysql-store.ts`. It calls `assertSchemaCurrent`, then implements every `VaultStore` method using parameterized queries only, with one transaction per changing method and the audit insert inside it.
     - `upsert` follows the plan: `SELECT … FOR UPDATE`, expire if inactive, then insert or update, with a bounded retry on `ER_LOCK_DEADLOCK`/`ER_DUP_ENTRY`.
@@ -173,23 +182,38 @@ Standard verify for every task: `npm run typecheck && npm test`. Tasks that touc
   - Verify: `npm run test:integration`; `npm test`
   - Files: `src/vault/mysql-store.ts`, `tests/integration/vault.mysql.test.ts`, `tests/integration/db.ts` (truncate and pool helpers)
   - Depends on: 6, 7
+  - Done 2026-11-24.
+    - Differs from the plan: only the methods the contract tests are implemented. `purgeInactive`, `listNotEncryptedWith` and `reencrypt` throw "implemented in Task 10", as in the memory store, so no SQL lands without a test.
+    - `upsert`, `replaceToken` and `expireIfInactive` lock the user's row with `SELECT … FOR UPDATE`. Every changing method runs in one transaction with its audit insert. The whole transaction is retried, up to 5 attempts with jittered backoff, on `ER_LOCK_DEADLOCK`/`ER_DUP_ENTRY`.
+    - `createMysqlVaultStore` checks the schema version and closes its pool if the check fails. `index.ts` now exports `createMysqlVaultStore`, `loadVaultConfig`, `loadVaultDbConfig` and `VaultSchemaError`.
+    - Gap found and fixed: a mutation making `delete` audit a no-op survived, because `vault.revoke` looks the entry up first, so the store's no-op paths only run in races. Added store-level no-op tests to the shared contract (`delete` of a missing entry, `expireIfInactive` on an active entry or unknown id, `replaceToken` on an inactive entry). Both stores pass them.
+    - Mutation checks: each of these is caught: update path replacing the token hash, `touch` ignoring the 5-minute condition, a no-op `delete` auditing, an expired entry not deleted before re-insert, `expireIfInactive` skipping its re-check, and the driver timezone left at local (run under `TZ=America/New_York`).
+    - The contract's teardown now tolerates a failed setup, so it doesn't hide the setup error.
 
-- [ ] **Task 9: Concurrency, rollback, plaintext scan and inactivity on MySQL** (S)
+- [x] **Task 9: Concurrency, rollback, plaintext scan and inactivity on MySQL** (S)
   - Description: Add MySQL-only integration tests for the guarantees the fake can't prove.
   - Acceptance:
     - A7: 20 parallel `upsertKey` calls for the same new user produce 1 row, exactly one `created` result, one `created` audit event and 19 `key_replaced` events, and the returned token resolves.
     - Rollback: a store wrapper whose audit insert fails (forced with a test-only SQL error hook) leaves both tables unchanged after `upsertKey` and `revoke`.
     - Plaintext scan: after A1–A4 with canary key and token values, `SELECT *` from both tables, cast to hex and text, contains neither canary.
-    - A key replacement and an expiry running concurrently end with a live entry and no `expired` event.
+    - A key replacement racing the expiry of an inactive entry ends with exactly one `expired` event, the old token dead, and the new entry intact. (Changed from "no `expired` event", which contradicted the Task 6 rule that an inactive entry counts as absent.)
   - Verify: `npm run test:integration`
   - Files: `tests/integration/vault.guarantees.test.ts`, `src/vault/mysql-store.ts` (only if a bug is found)
   - Depends on: 8
+  - Done 2026-11-24.
+    - A7 runs 5 rounds of 20 parallel upserts on a 25-connection pool.
+    - Rollback is forced with MySQL triggers created as root, not a hook in production code. One trigger fails the audit insert; others fail the entry INSERT/UPDATE/DELETE.
+    - The plaintext scan covers raw bytes, hex and base64 of every key and token in both tables.
+    - The race runs 10 rounds.
+    - Mutation checks:
+      - Caught: no retry (4 of 5 A7 rounds fail); no `FOR UPDATE` (every race round fails); the audit written first, outside the transaction.
+      - **Not caught:** the audit written last, outside the transaction. With the audit as the final statement, an audit failure still rolls back the change. The only exposure is a `COMMIT` failure after the audit insert, which can't be forced without hooks in production code. The guard is structural: `audit()` takes a `PoolConnection`, and passing the pool needs an explicit cast.
 
 ### Checkpoint C
 
-- [ ] The contract suite is green on both stores; Success Criteria 2, 3 and 5 met
-- [ ] `npm run typecheck && npm test && npm run test:integration && npm run build` green
-- [ ] Commit
+- [x] The contract suite is green on both stores; Success Criteria 2, 3 and 5 met
+- [x] `npm run typecheck && npm test && npm run test:integration && npm run build` green
+- [x] Commit
 
 ---
 

@@ -99,13 +99,13 @@ T1 doesn't depend on T2–T6, so the two can run in parallel. T7 needs both chai
 
 ### Phase 3: MySQL
 
-- [ ] Task 7: Migration runner, `0001` and `0002`, `db:migrate`, schema version check
-- [ ] Task 8: `MysqlVaultStore` passes the contract suite
-- [ ] Task 9: Concurrency (A7), transaction rollback (A10), plaintext scan, inactivity boundary on MySQL
+- [x] Task 7: Migration runner, `0001` and `0002`, `db:migrate`, schema version check
+- [x] Task 8: `MysqlVaultStore` passes the contract suite
+- [x] Task 9: Concurrency (A7), transaction rollback (A10), plaintext scan, inactivity boundary on MySQL
 
 ### Checkpoint C
 
-- [ ] The contract suite is green on both stores; Success Criteria 2, 3 and 5 met
+- [x] The contract suite is green on both stores; Success Criteria 2, 3 and 5 met
 
 ### Phase 4: Operations and guarantees
 
