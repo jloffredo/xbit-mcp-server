@@ -1,109 +1,138 @@
-# Implementation Plan: xbit-mcp-server (DCM API, read-only v1)
+# Implementation Plan: key-vault
 
-Spec: [`SPEC.md`](../SPEC.md) (approved 2026-11-13). Task checklist: [`tasks/todo.md`](todo.md).
+Spec: [`SPEC-key-vault.md`](../SPEC-key-vault.md) (approved 2026-11-24). Module map: [`CAPABILITIES.md`](../CAPABILITIES.md). Task checklist: [`tasks/todo.md`](todo.md). The completed v1 plan and checklist are in [`tasks/archive/`](archive/).
 
 ## Overview
 
-Build a TypeScript MCP server on stdio that exposes 25 curated, read-only `xbit_*` tools over the DCM API's 50 GET operations. The work goes bottom-up through a thin foundation (config → HTTP client → server + first tool, end to end), then adds tools one domain at a time as vertical slices. Each slice comes with its own integration tests, and the work finishes with catalogue-wide guarantees and docs.
+Build `src/vault/`: an encrypted, MySQL-backed store of DCM API keys. It hands out capability tokens, records an audit trail and expires entries after 180 days without use. Pure logic (crypto, tokens, config) and the vault's behavior are built and tested against an in-memory store first. The MySQL store has to pass the same contract suite. The riskiest piece, MySQL 8.4 over verified TLS in Docker, is proven in Task 1 before anything depends on it.
+
+## Architecture Decisions
+
+- **The store owns atomicity, and the vault owns secrets.** `VaultStore` methods are whole operations (for example `upsert(row, cutoff, at)`), and each one writes its audit event inside its own transaction. The vault does all encryption, token generation and hashing, so a store never sees plaintext. That keeps A10 (atomic audit) a store guarantee instead of something every caller has to get right.
+- **The store interface is final from Task 4 onward.** All methods are declared up front, including expiry, purge and rekey, so the in-memory fake and the MySQL store implement one contract and the shared suite never has to be restructured.
+
+  ```ts
+  interface VaultStore {
+    findByTokenHash(hash: Buffer): Promise<VaultRow | null>;
+    findByUserId(dcmUserId: number): Promise<VaultRow | null>;
+    upsert(
+      row: NewVaultRow,
+      inactiveBefore: Date,
+      at: Date,
+    ): Promise<"created" | "updated">;
+    replaceToken(
+      dcmUserId: number,
+      tokenHash: Buffer,
+      inactiveBefore: Date,
+      at: Date,
+    ): Promise<boolean>;
+    delete(dcmUserId: number, at: Date): Promise<boolean>; // writes 'revoked'
+    expireIfInactive(
+      id: bigint,
+      inactiveBefore: Date,
+      at: Date,
+    ): Promise<boolean>; // writes 'expired'
+    purgeInactive(
+      inactiveBefore: Date,
+      at: Date,
+      limit: number,
+    ): Promise<number>;
+    touch(id: bigint, at: Date, ifOlderThan: Date): Promise<void>;
+    listNotEncryptedWith(
+      masterKeyId: number,
+      limit: number,
+    ): Promise<VaultRow[]>;
+    reencrypt(
+      id: bigint,
+      fromKeyId: number,
+      sealed: SealedKey,
+    ): Promise<boolean>;
+    close(): Promise<void>;
+  }
+  ```
+
+- **`upsert` behavior:** inside one transaction, `SELECT … FOR UPDATE` by `dcm_user_id`. If the row is inactive, delete it and write `expired`. Then insert (writing `created` with the new token hash) or update the key columns only (writing `key_replaced`). If MySQL reports a deadlock (`ER_LOCK_DEADLOCK`) or a duplicate key (`ER_DUP_ENTRY`) from a concurrent first insert, retry up to 3 times. This covers A7 and the "inactive counts as absent" rule.
+- **Time is always passed in.** Stores never call `NOW()`. The vault computes `inactiveBefore = now − inactivityDays` and passes timestamps down, so tests control all time-based behavior on both stores.
+- **The integration harness lives in Vitest `globalSetup`:** generate a throwaway CA and server certificate (with SAN `localhost`/`127.0.0.1`) using `openssl` into the gitignored `tests/integration/.certs/`, run `docker compose up --wait`, find the random host port with `docker compose port`, export the env vars, and run `compose down -v` in teardown. A second compose service runs MySQL with TLS disabled, for the "TLS required fails" test.
+- **The test DB is reset between test files** by truncating both tables (the schema is migrated once in globalSetup), so test files stay independent.
+- **The import boundary is enforced by a test** (Success Criterion 7). It scans `src/**/*.ts` outside `src/vault/` for imports of `vault/` paths other than `vault/index.js`, which avoids adding ESLint.
 
 ## Dependency Graph
 
 ```
-config.ts ──┐
-            ├── index.ts (stdio entrypoint)
-dcm-client.ts ──┬── tools/shared.ts ──┬── tools/cases.ts     (whoami, cases)
-                │                     ├── tools/evidence.ts  (evidence, CoC)
-                │                     ├── tools/records.ts   (memos, expenses)
-                │                     ├── tools/admin.ts     (users, agencies, assets, grants, forensic tools, logs)
-                │                     └── tools/lookups.ts   (lookup, form schema)
-                └── server.ts (createServer: registers all tool modules)
-tests/helpers.ts (stub fetch + in-memory MCP client) ── every integration test
+T1 integration harness (mysql2, compose, TLS) ──────────────┐
+T2 crypto ─┐                                               │
+T3 token + config ─┤                                        │
+           └─> T4 store interface + fake + upsert/resolve ──┤
+                    └─> T5 reissue/revoke/status            │
+                         └─> T6 inactivity expiry           │
+                                   ├────────────────────────┴─> T7 migrations + db:migrate
+                                   │                              └─> T8 MysqlVaultStore core (contract)
+                                   │                                   └─> T9 concurrency, rollback, plaintext scan
+                                   └──────────────────────────────────> T10 purge-inactive + rekey commands
+                                                                          └─> T11 leak guard, import boundary, coverage, README
 ```
 
-After Task 3, Tasks 4–8 depend only on `shared.ts`, `server.ts` and the test helpers, so they're independent of each other (see Parallelization).
-
-## Architecture Decisions
-
-- **Read-only by construction.** `DcmClient` has exactly one public method, `get(path, query?)`, so no code path can send POST/PUT/DELETE. A guard test also asserts that the stubbed `fetch` only ever sees `GET`.
-- **Dependency injection.** `new DcmClient({ baseUrl, apiKey, timeoutMs, fetch })` and `createServer(client)`. Tests pass a stub `fetch`, with no network mocking library and no module singletons.
-- **Query serialization in one place.** `DcmClient` builds plain query keys (confirmed `?start=0&length=10`). Undefined values are dropped and booleans become `true`/`false`. Tool code maps camelCase inputs to API keys (`sortBy` → `sort-by`, `fullResponse` → `full-response`, `userId` → `user-id`) through one helper in `shared.ts`.
-- **Errors as values.** The client throws `DcmHttpError { status, path }`. `toResult(fn, ctx)` in `shared.ts` turns it into an MCP `isError` result using the spec's error table, with the entity name and id for 404s. Network errors and timeouts (`AbortSignal.timeout`) map to a short message. The API key is never interpolated anywhere.
-- **Case id vs case number.** `caseId` is always `z.number().int().positive()`. `caseNumber` is a non-empty string, used only by `xbit_find_case_by_number` and passed through `encodeURIComponent`. Descriptions of `caseId` tools tell the LLM to resolve case numbers first.
-- **Lookups as a table.** `lookups.ts` holds a `const` map `kind → { path, paginated }` for the 19 lookup endpoints and `form → path` for the 5 forms. `xbit_get_lookup` uses a `z.enum` built from the map keys, so adding a lookup means adding one line.
-- **Responses passed through.** Tools return the API JSON as pretty-printed text without reshaping. Several response schemas are loose or missing (e.g. `getLogs`, `getRoles`), so reshaping would be guesswork. Output over ~100 KB is truncated with a notice telling the LLM to page with `start`/`length`.
-- **Stdout is the protocol.** Diagnostics go only to `console.error`. Config validation failures exit non-zero before the transport connects.
-- **ESM + NodeNext.** `"type": "module"`, `module`/`moduleResolution: NodeNext`, `.js` suffixes in relative imports (required by the MCP SDK's ESM exports).
+T1 doesn't depend on T2–T6, so the two can run in parallel. T7 needs both chains.
 
 ## Task List
 
-Details for each task (acceptance criteria, verification, files) are in [`todo.md`](todo.md).
+### Phase 1: Risk first and pure logic
 
-### Phase 1: Foundation
+- [x] Task 1: Integration harness: MySQL 8.4 over verified TLS in Docker
+- [x] Task 2: `crypto.ts`: master key ring, seal/open with AES-256-GCM and AAD
+- [x] Task 3: `token.ts` and `config.ts`
 
-- [x] Task 1: Scaffold the TypeScript project and validate config
-- [x] Task 2: DCM HTTP client (GET-only, query serialization, errors, timeout)
-- [x] Task 3: Server skeleton, stdio entrypoint, and `xbit_whoami` end to end
+### Checkpoint A
 
-### Checkpoint A: Foundation
+- [x] `npm run typecheck && npm test` green; `npm run test:integration` connects over TLS and shows that TLS-required fails against the non-TLS server
 
-- [x] `npm run build && npm run typecheck && npm test` all pass
-- [x] MCP Inspector lists `xbit_whoami`. Optional sandbox call with that day's key
-- [x] Human review before adding domains
+### Phase 2: Vault behavior against the in-memory store
 
-### Phase 2: Case-centric slices
+- [ ] Task 4: `VaultStore` interface, in-memory fake, `createKeyVault` with `upsertKey` and `resolve`, contract suite (A1, A2, A5, A8, A10 partial)
+- [ ] Task 5: `reissueToken`, `revoke`, `status` (A3, A4, A6, A10 complete)
+- [ ] Task 6: inactivity expiry in every operation (A11, `expiresAt`)
 
-- [x] Task 4: Case tools (`xbit_list_cases`, `xbit_get_case`, `xbit_find_case_by_number`)
-- [x] Task 5: Evidence and chain-of-custody tools
-- [x] Task 6: Memo and expense tools (with `caseId` routing)
+### Checkpoint B
 
-### Checkpoint B: Case workflows
+- [ ] The full contract suite passes against the fake; vault behavior is complete; review the API with the human before writing SQL
 
-- [x] All tests pass
-- [x] With sandbox: case number → case → memos/expenses works in Inspector
-- [x] Human review
+### Phase 3: MySQL
 
-### Phase 3: Remaining coverage
+- [ ] Task 7: Migration runner, `0001` and `0002`, `db:migrate`, schema version check
+- [ ] Task 8: `MysqlVaultStore` passes the contract suite
+- [ ] Task 9: Concurrency (A7), transaction rollback (A10), plaintext scan, inactivity boundary on MySQL
 
-- [x] Task 7: Admin and inventory tools (users, agencies, assets, grants, forensic tools, logs)
-- [x] Task 8: `xbit_get_lookup` and `xbit_get_form_schema`
-- [x] Task 9: Catalogue guarantees (exactly 25 tools, readOnlyHint, all 50 GET ops covered, GET-only guard, truncation)
+### Checkpoint C
 
-### Checkpoint C: Feature-complete
+- [ ] The contract suite is green on both stores; Success Criteria 2, 3 and 5 met
 
-- [x] Coverage ≥ 90% on `dcm-client.ts` and `tools/`
-- [x] Success criteria 1–4 from SPEC.md pass
+### Phase 4: Operations and guarantees
 
-### Phase 4: Ship
+- [ ] Task 10: `vault:purge-inactive` (A12) and `vault:rekey` (A9) commands
+- [ ] Task 11: Leak guard, import-boundary test, coverage thresholds, README "Vault" section
 
-- [x] Task 10: README and client setup, then sandbox smoke test
+### Checkpoint: Complete
 
-### Checkpoint D: Done
-
-- [x] All six SPEC.md success criteria met (5 and 6 checked manually on the sandbox)
-- [x] Ready for review
-
-## Parallelization
-
-- **Sequential:** Tasks 1 → 2 → 3, because each one defines contracts the next uses.
-- **Parallel-safe after Checkpoint A:** Tasks 4, 5, 6, 7 and 8 touch separate `tools/*.ts` and test files. They only share `server.ts`, where each adds one `register…Tools(server, dcm)` line, so merge conflicts there are trivial.
-- **Last:** Task 9 needs every tool registered. Task 10 needs the finished catalogue.
+- [ ] All 8 Success Criteria in `SPEC-key-vault.md` met; ready for review and for the `http-transport` and `portal-api` specs
 
 ## Risks and Mitigations
 
-| Risk                                                                                                   | Impact | Mitigation                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| MCP SDK API drift (`registerTool` signature, zod v3 vs v4 peer dependency)                             | High   | Task 1 installs the SDK first and pins zod to the SDK's peer range. Task 3 checks against the installed SDK's types/README before writing tools (fail fast). |
-| The OpenAPI design input disagrees with reality (case number typed as integer; loose response schemas) | Med    | Follow the confirmed behavior (string case number) and pass responses through unchanged. Check in the sandbox at each checkpoint.                            |
-| Large list responses flood the LLM context                                                             | Med    | Default `length` 25, max 100, plus ~100 KB truncation with a paging hint.                                                                                    |
-| Sandbox key resets daily                                                                               | Low    | Smoke tests read `DCM_API_KEY` from the shell env, set fresh each day. Never stored in the repo.                                                             |
-| `full-response` / `only-required` semantics undocumented                                               | Low    | Expose them as optional booleans passed straight through. Descriptions say only what the spec records.                                                       |
-| Key leaks into errors or logs                                                                          | High   | `DcmHttpError` holds only status + path. A unit test asserts the key string never appears in any error message.                                              |
+| Risk                                                                                                      | Impact | Mitigation                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MySQL 8.4 TLS setup (custom certs, disabling TLS for the negative test) behaves differently from expected | High   | Proved first, in Task 1. If disabling TLS in 8.4 is awkward, fall back to a tiny TCP stub that answers the MySQL handshake without the SSL capability flag, which `mysql2` refuses when `ssl` is set.            |
+| InnoDB gap-lock deadlocks under concurrent upserts for a new user                                         | Med    | Bounded retry on `ER_LOCK_DEADLOCK`/`ER_DUP_ENTRY`; Task 9 runs 20 parallel upserts                                                                                                                              |
+| The in-memory fake drifts from MySQL semantics (transactions, timestamp precision)                        | Med    | One shared contract suite for both; the fake stores `DATETIME(3)`-precision dates (millisecond truncation) to match MySQL                                                                                        |
+| `mysql2` errors carry SQL text and parameters (hashes, ciphertext) in `message` and `sql`                 | High   | `guard()` wraps every store call: a fixed message, the driver error only as `cause`. The Task 11 leak guard also checks that the canary values don't appear in `cause.message`, and the vault never logs `cause` |
+| Docker isn't available in some environment (for example CI later)                                         | Low    | `npm test` needs no Docker; integration tests are a separate command                                                                                                                                             |
+| The `DATETIME` timezone is misread if the session time zone isn't UTC                                     | Med    | The pool sets `timezone: 'Z'` and `dateStrings: false`; Task 9 asserts that a known timestamp round-trips exactly                                                                                                |
+
+## Parallelization
+
+- T1 and T2–T6 are independent.
+- T10 can start once T8 is done, in parallel with T9.
+- Everything else is sequential.
 
 ## Open Questions
 
-None.
-
-### Resolved
-
-- **OpenAPI file:** it's a design input only and is not part of the project (gitignored). The 50 GET operations are captured in SPEC.md Appendix A, and Task 9 uses a hand-maintained fixture built from that table. No `yaml` dependency is needed.
-- **Git:** run `git init` in Task 1, then commit the spec, the plan and each completed task.
+None. The only spec gaps found during planning were the "inactive entry counts as absent" rule and the details of the integration command, and both have been written into `SPEC-key-vault.md`.

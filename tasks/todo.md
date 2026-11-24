@@ -1,145 +1,217 @@
-# Tasks: xbit-mcp-server
+# Tasks: key-vault
 
-Spec: [`SPEC.md`](../SPEC.md) · Plan: [`plan.md`](plan.md)
+Spec: [`SPEC-key-vault.md`](../SPEC-key-vault.md) · Plan: [`plan.md`](plan.md) · Map: [`CAPABILITIES.md`](../CAPABILITIES.md)
 
-Standard verify for every task: `npm run typecheck && npm test` (plus `npm run build` once Task 3 lands).
+Standard verify for every task: `npm run typecheck && npm test`. Tasks that touch MySQL, migrations or the harness also run `npm run test:integration`.
 
 ---
 
-## Phase 1: Foundation
+## Phase 1: Risk first and pure logic
 
-- [x] **Task 1: Scaffold the TypeScript project and validate config** (S)
-  - Description: Convert `package.json` to ESM with scripts for build, dev, test, test:watch, typecheck and format, plus `engines.node >=22.12`. Run `git init`. Add `tsconfig.json` (strict, NodeNext, `outDir: dist`), `vitest.config.ts`, `.prettierrc`, and `.gitignore` (`node_modules`, `dist`, `.env*`, `coverage`, `.idea/workspace.xml`, `dcm-api-v1-openapi.yaml`). Install `@modelcontextprotocol/sdk` and `zod` (at the SDK's peer range), and dev deps `typescript`, `tsx`, `vitest`, `@vitest/coverage-v8`, `@types/node`, `prettier`. Implement `src/config.ts`: `loadConfig(env)` validates `DCM_BASE_URL` (URL, trailing slash stripped), `DCM_API_KEY` (non-empty) and `DCM_TIMEOUT_MS` (positive int, default 30000).
+- [x] **Task 1: Integration harness: MySQL 8.4 over verified TLS in Docker** (M)
+  - Description:
+    - Install `mysql2`.
+    - Add `compose.test.yaml` with two services:
+      - `mysql`: `mysql:8.4` on tmpfs, port `127.0.0.1::3306`, using the generated server cert and key, with `require_secure_transport=ON`.
+      - `mysql-notls`: TLS disabled.
+    - Add `vitest.integration.config.ts` with a `globalSetup` (`tests/integration/global-setup.ts`) that:
+      - generates a CA and a server cert (SAN `localhost`, `127.0.0.1`) with `openssl` into `tests/integration/.certs/`;
+      - runs `docker compose up -d --wait`;
+      - reads the host ports with `docker compose port`;
+      - exports `VAULT_TEST_DB_URL`, `VAULT_TEST_DB_TLS_CA` and `VAULT_TEST_NOTLS_DB_URL`;
+      - runs `compose down -v` in teardown.
+    - Add the `test:integration` script, gitignore `tests/integration/.certs/`, and add the new config to `tsconfig.json` `include`.
   - Acceptance:
-    - `loadConfig` returns a typed config for valid env and throws a message naming each missing or invalid var.
-    - The error message never contains the `DCM_API_KEY` value.
-    - `npm run typecheck` and `npm test` both run cleanly.
-    - `git status` doesn't list `dcm-api-v1-openapi.yaml`. The first commit contains SPEC.md, tasks/ and the scaffold.
-  - Verify: `npm test -- tests/config.test.ts`; `npm run typecheck`; `git status --ignored` shows the yaml as ignored
-  - Files: `package.json`, `tsconfig.json`, `vitest.config.ts`, `.gitignore`, `.prettierrc`, `src/config.ts`, `tests/config.test.ts`
+    - A smoke test connects with `ssl: { ca, rejectUnauthorized: true }` and `SHOW STATUS LIKE 'Ssl_version'` returns a TLS version.
+    - Connecting to `mysql-notls` with `ssl` set fails, and connecting to `mysql` with the wrong CA fails.
+    - `npm test` still runs with no Docker and doesn't pick up integration tests.
+    - The containers and volumes are gone after the run: `docker compose -f compose.test.yaml ps -a` is empty.
+  - Verify: `npm run test:integration`; `npm test`; `git status --ignored` shows `.certs/` as ignored
+  - Files: `package.json`, `compose.test.yaml`, `vitest.integration.config.ts`, `tests/integration/global-setup.ts`, `tests/integration/tls.smoke.test.ts` (plus one-line `.gitignore` and `tsconfig.json` edits)
   - Depends on: none
+  - Done 2026-11-24. Differs from the plan: connection details reach tests through Vitest `provide`/`inject` (`vaultTestDbUrl`, `vaultTestNoTlsDbUrl`, `vaultTestCaPath`, `vaultTestOtherCaPath`) rather than env vars, because worker env inheritance isn't guaranteed. `mysql-notls` disables TLS with `--tls-version=` (empty). Added a 4th check: the TLS server rejects plaintext clients.
 
-- [x] **Task 2: DCM HTTP client** (S)
-  - Description: Write `src/dcm-client.ts` with `DcmClient` (injected `fetch`), whose only public method is `get(path, query?)`. It sets the `api-key` and `accept: application/json` headers, serializes the query as plain keys (drops undefined values, sends booleans as `true`/`false`), applies the timeout via `AbortSignal.timeout`, and parses JSON. Non-2xx responses throw `DcmHttpError { status, path }`. Network errors and timeouts throw `DcmNetworkError`.
+- [x] **Task 2: `crypto.ts`: master key ring and AES-256-GCM seal/open** (S)
+  - Description:
+    - `parseMasterKeyRing(value)` parses `id:base64[,id:base64…]`. The first entry is active. Ids must be unique integers 1–65535, and each key must decode to exactly 32 bytes.
+    - `seal(ring, plaintext, aad)` returns `{ ciphertext, iv, tag, masterKeyId }` using a fresh 12-byte IV.
+    - `open(ring, sealed, aad)` throws `VaultIntegrityError` on authentication failure or an unknown key id.
+    - `aadFor(dcmUserId)` returns `"xbit-key-vault:v1:" + id`.
+    - The error classes (`VaultInputError`, `VaultIntegrityError`, `VaultUnavailableError`) are defined in `src/vault/errors.ts`, with fixed messages and an optional `cause`.
   - Acceptance:
-    - `get("/api/v1/case", { start: 0, length: 10, "sort-by": "id" })` requests `{base}/api/v1/case?start=0&length=10&sort-by=id` with method `GET` and the `api-key` header.
-    - 401/403/404/406/500 each throw `DcmHttpError` with the right status. A timeout throws `DcmNetworkError`.
-    - No error's `message` or `toString()` contains the API key.
-  - Verify: `npm test -- tests/dcm-client.test.ts`
-  - Files: `src/dcm-client.ts`, `tests/dcm-client.test.ts`
-  - Depends on: 1
+    - A round trip works. Flipping one bit of the ciphertext, IV or tag throws `VaultIntegrityError`. A wrong AAD (another user id) throws. An unknown key id throws.
+    - Two seals of the same plaintext produce different IVs and ciphertexts. A ring with a previous key opens data sealed with that key.
+    - Bad ring strings (wrong length, duplicate id, id 0, empty, non-base64) are rejected, and the message never includes the key material.
+  - Verify: `npm test -- tests/vault/crypto.test.ts`
+  - Files: `src/vault/crypto.ts`, `src/vault/errors.ts`, `tests/vault/crypto.test.ts`
+  - Depends on: none
+  - Done 2026-11-24. `MasterKeyRing` is a class that keeps the keys in a private field and hides them from `inspect`, `JSON.stringify` and `String`. Mutation checks: a constant IV is caught. Removing the tag/IV length checks is caught on Node 22.12 (it accepts 4-byte GCM tags without `authTagLength`) but not on Node 26, which rejects short tags itself.
 
-- [x] **Task 3: Server skeleton, stdio entrypoint, and `xbit_whoami` end to end** (M)
-  - Description: Write `src/tools/shared.ts` with the pagination zod shape (start ≥ 0 default 0, length 1–100 default 25, sortBy, sortDirection), `toApiQuery()` for camelCase-to-API key mapping, `toResult(fn, ctx)` for error mapping per the SPEC table plus ~100 KB truncation, and the `READ_ONLY` annotations constant. Write `src/server.ts` with `createServer(dcm)` and `src/tools/cases.ts` with `xbit_whoami` → `/api/v1/me`. `src/index.ts` loads config (on failure: stderr message, `process.exit(1)`), then builds the client and server and connects `StdioServerTransport`. `tests/helpers.ts` provides a stub fetch that records requests and returns canned JSON or a status, plus `connect()`, which links an MCP `Client` to the server over `InMemoryTransport`. Check the installed SDK's exported API before writing any of this.
+- [x] **Task 3: `token.ts` and `config.ts`** (S)
+  - Description:
+    - `generateToken()` returns `xbv1_` + base64url(32 random bytes). `hashToken(t)` returns a 32-byte SHA-256 `Buffer`. `isWellFormedToken(t)` checks `/^xbv1_[A-Za-z0-9_-]{43}$/`.
+    - `loadVaultConfig(env)` uses zod, as in `src/config.ts`:
+      - `VAULT_DB_URL` (a `mysql:` URL), `VAULT_DB_TLS` (`required` by default, or `off`), `VAULT_DB_TLS_CA` (an optional path that must be readable), `VAULT_DB_POOL_SIZE` (default 10);
+      - `VAULT_MASTER_KEYS` (via `parseMasterKeyRing`), `VAULT_INACTIVITY_DAYS` (default 180, range 1–3650).
   - Acceptance:
-    - Calling `xbit_whoami` through the in-memory client returns the stubbed `/api/v1/me` JSON. A stubbed 401 returns `isError: true` with the 401 message.
-    - `npm run build` produces `dist/index.js`. Running it with no env exits 1 with a clear stderr message and writes nothing to stdout.
-    - `listTools` shows `xbit_whoami` with `readOnlyHint: true`.
-  - Verify: `npm test`; `npm run build && node dist/index.js; echo $?` (expect 1); `npx @modelcontextprotocol/inspector node dist/index.js` (manual)
-  - Files: `src/tools/shared.ts`, `src/tools/cases.ts`, `src/server.ts`, `src/index.ts`, `tests/helpers.ts`, `tests/tools.cases.test.ts`
-  - Depends on: 2
+    - Generated tokens are 48 characters and pass the format check. 10,000 generated tokens contain no duplicates. The hash is deterministic and 32 bytes.
+    - The config defaults apply, and each invalid or missing variable is named in a single `ConfigError`.
+    - No env value (DB URL, password, master key) appears in any error text.
+  - Verify: `npm test -- tests/vault/token.test.ts tests/vault/config.test.ts`
+  - Files: `src/vault/token.ts`, `src/vault/config.ts`, `tests/vault/token.test.ts`, `tests/vault/config.test.ts`
+  - Depends on: 2 (key ring parser)
+  - Done 2026-11-24. `loadVaultConfig` reuses `ConfigError` from `src/config.ts` and returns the DB settings already parsed (`host`/`port`/`user`/`password`/`database`, CA as a `Buffer`), not the raw URL. It also rejects query parameters or a fragment in `VAULT_DB_URL`, so something like `?ssl=false` can't quietly override the TLS settings, and rejects `VAULT_DB_TLS_CA` when TLS is off.
 
-### Checkpoint A: Foundation
+### Checkpoint A
 
-- [x] `npm run build && npm run typecheck && npm test` pass
-- [x] Inspector lists and runs `xbit_whoami` (sandbox, using that day's key, if available)
-- [x] Review with human before proceeding
+- [x] `npm run typecheck && npm test` green
+- [x] `npm run test:integration` green (TLS works, TLS-required fails without TLS, wrong CA fails)
+- [x] Commit
 
 ---
 
-## Phase 2: Case-centric slices
+## Phase 2: Vault behavior against the in-memory store
 
-- [x] **Task 4: Case tools** (S)
-  - Description: In `src/tools/cases.ts`, add `xbit_list_cases` (pagination + `fullResponse?` → `/api/v1/case`), `xbit_get_case` (`caseId` int + `fullResponse?` → `/api/v1/case/{caseId}`), and `xbit_find_case_by_number` (`caseNumber` non-empty string → `/api/v1/case/by-case-number/{encodeURIComponent(caseNumber)}`). The descriptions explain the difference between case id and case number.
+- [ ] **Task 4: Store interface, in-memory fake, `createKeyVault` with `upsertKey` and `resolve`** (M)
+  - Description:
+    - Define the final `VaultStore` interface and row types in `src/vault/store.ts`, with the full method list from `plan.md`.
+    - Implement `tests/vault/memory-store.ts`. It must be atomic per method, record audit events, truncate dates to milliseconds and enforce uniqueness on `dcmUserId` and `tokenHash`.
+    - In `src/vault/index.ts`, implement `createKeyVault({ store, masterKeys, inactivityDays, now })`:
+      - zod checks on inputs;
+      - `upsertKey`: seal with AAD, generate the token only for a new entry, call `store.upsert`;
+      - `resolve`: format check, then hash lookup, then `open`, then `touch` when older than 5 minutes;
+      - `guard()` maps store errors to `VaultUnavailableError({ cause })`.
+    - Create `tests/vault/vault-contract.ts` (`runVaultContract(name, makeStore)`) and `tests/vault/vault.memory.test.ts`.
   - Acceptance:
-    - Each tool requests the expected path and query (e.g. `fullResponse: true` → `full-response=true`).
-    - `xbit_find_case_by_number({ caseNumber: "2026/01-A#7" })` requests `/api/v1/case/by-case-number/2026%2F01-A%237`.
-    - `xbit_get_case({ caseId: "2026-CF-0142" })` is rejected. A stubbed 404 or 403 gives the matching error text.
-  - Verify: `npm test -- tests/tools.cases.test.ts`
-  - Files: `src/tools/cases.ts`, `tests/tools.cases.test.ts`
-  - Depends on: 3
+    - A1, A2 and A5 pass in the contract.
+    - The memory-store test covers A8: swapping ciphertext between two rows, or changing one byte, makes `resolve` throw `VaultIntegrityError`.
+    - A10, partly: `created` and `key_replaced` events are recorded. Calling `resolve` writes no audit event.
+    - Invalid `dcmUserId` (0, −1, 1.5, 2³²) and `apiKey` values (empty, 1025 characters) throw `VaultInputError`. A malformed token returns `null` without calling the store (checked with a spy).
+  - Verify: `npm test -- tests/vault/`
+  - Files: `src/vault/store.ts`, `src/vault/index.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts`, `tests/vault/vault.memory.test.ts`
+  - Depends on: 2, 3
 
-- [x] **Task 5: Evidence and chain-of-custody tools** (S)
-  - Description: Create `src/tools/evidence.ts` with `xbit_list_evidence` (pagination + `fullResponse?`), `xbit_get_evidence` (`id` + `fullResponse?`), `xbit_list_chain_of_custody` (pagination) and `xbit_get_chain_of_custody` (`id`). Register them in `server.ts`.
+- [ ] **Task 5: `reissueToken`, `revoke`, `status`** (S)
+  - Description: `reissueToken` generates a token and calls `store.replaceToken`, returning the token or `null`. `revoke` calls `store.delete`. `status` reads by user id and maps the row to `VaultEntryStatus`, which holds timestamps only.
   - Acceptance:
-    - The four tools request `/api/v1/evidence`, `/api/v1/evidence/{id}`, `/api/v1/chain-of-custody` and `/api/v1/chain-of-custody/{id}` with the correct query.
-    - Non-integer ids are rejected. A 404 names the entity ("evidence item", "chain-of-custody record").
-  - Verify: `npm test -- tests/tools.evidence.test.ts`
-  - Files: `src/tools/evidence.ts`, `src/server.ts`, `tests/tools.evidence.test.ts`
-  - Depends on: 3
+    - A3: after a reissue the old token resolves to `null` and the new one resolves. Reissuing for an unknown user returns `null`.
+    - A4: after `revoke`, the token resolves to `null` and the call returns `true`. A second `revoke` returns `false`.
+    - A6: `status` has exactly the keys `createdAt`, `keyUpdatedAt`, `tokenIssuedAt`, `lastUsedAt`, `expiresAt`. `JSON.stringify(status)` doesn't contain the key or the token.
+    - A10 complete: `token_reissued` and `revoked` are recorded, and no-op calls record nothing.
+  - Verify: `npm test -- tests/vault/`
+  - Files: `src/vault/index.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts`
+  - Depends on: 4
 
-- [x] **Task 6: Memo and expense tools** (S)
-  - Description: Create `src/tools/records.ts` with `xbit_list_memos` (pagination + `caseId?`), `xbit_get_memo` (`id`), `xbit_list_expenses` (pagination + `caseId?`) and `xbit_get_expense` (`id`). When a `caseId` is given, route to `/api/v1/memo/case/{caseId}` or `/api/v1/expense/case/{caseId}`. Those endpoints take no pagination, so the description says the pagination inputs are ignored there. Register in `server.ts`.
+- [ ] **Task 6: Inactivity expiry** (S)
+  - Description:
+    - Every operation computes `inactiveBefore = now − inactivityDays` and passes it to the store.
+    - When `resolve` finds an inactive row, it calls `store.expireIfInactive` and returns `null`.
+    - `upsert` and `replaceToken` treat an inactive row as absent, so `upsertKey` writes `expired` and then `created` with a new token.
+    - `status` returns `null` for an inactive row, and `expiresAt` is `lastActivity + inactivityDays`.
   - Acceptance:
-    - With no `caseId`, `/api/v1/memo?start=…` is requested. With `caseId: 12`, `/api/v1/memo/case/12` is requested and no pagination query is sent. Same for expenses.
-    - `caseId: "2026-CF-0142"` is rejected.
-    - Tool descriptions tell the LLM to resolve a case number through `xbit_find_case_by_number` first.
-  - Verify: `npm test -- tests/tools.records.test.ts`
-  - Files: `src/tools/records.ts`, `src/server.ts`, `tests/tools.records.test.ts`
-  - Depends on: 3
+    - A11: with an injected `now`, the entry resolves at 180 days minus 1 ms. At 180 days plus 1 ms it returns `null`, the entry is gone and an `expired` event exists.
+    - Using the URL, replacing the key or reissuing the token each restarts the clock, with `last_used_at` updated at most once every 5 minutes.
+    - Calling `upsertKey` on an inactive entry returns `created` with a token different from the old one, and the old token stays dead.
+    - `reissueToken` and `status` on an inactive entry return `null`.
+  - Verify: `npm test -- tests/vault/`
+  - Files: `src/vault/index.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts`
+  - Depends on: 5
 
-### Checkpoint B: Case workflows
+### Checkpoint B
 
-- [x] All tests pass, typecheck clean
-- [x] Sandbox (using that day's key): case number → `xbit_find_case_by_number` → `xbit_get_case` → `xbit_list_memos({caseId})` works in Inspector
-- [x] Review with human before proceeding
+- [ ] The full contract suite (A1–A6, A8, A10, A11) passes against the fake; `npm run typecheck && npm test` green
+- [ ] Review the `KeyVault` API and `VaultStore` interface with the human before writing SQL
+- [ ] Commit
 
 ---
 
-## Phase 3: Remaining coverage
+## Phase 3: MySQL
 
-- [x] **Task 7: Admin and inventory tools** (M)
-  - Description: Create `src/tools/admin.ts` with `xbit_list_users` (pagination + `roleId?` → `/api/v1/user/by-role/{roleId}`, which also takes pagination), `xbit_get_user`, `xbit_list_agencies`, `xbit_get_agency`, `xbit_list_assets`, `xbit_get_asset`, `xbit_list_grants`, `xbit_get_grant`, `xbit_list_forensic_tools`, `xbit_get_forensic_tool`, and `xbit_list_logs` (pagination + `method?`, `url?`, `userId?` → `method`, `url`, `user-id`). Register in `server.ts`.
+- [ ] **Task 7: Migration runner, `0001`/`0002`, `db:migrate`, schema version check** (M)
+  - Description:
+    - Add `migrations/0001_vault_entries.sql` and `0002_vault_audit_events.sql`, both exactly as written in the spec.
+    - `src/vault/migrations.ts` provides `applyMigrations(pool, dir)`:
+      - takes `GET_LOCK('xbit_vault_migrate', 30)` and fails if the lock isn't granted;
+      - creates `schema_migrations` if missing;
+      - applies each pending file in its own transaction, recording its version;
+      - releases the lock in `finally`.
+    - `assertSchemaCurrent(pool, dir)` throws a fixed error telling the operator to run `npm run db:migrate`.
+    - `src/vault/migrate.ts` is the CLI entrypoint. It prints only the versions applied, and the `db:migrate` script calls it.
+    - The pool factory `createPool(config)` sets the TLS options, `timezone: 'Z'` and the pool size.
+    - `globalSetup` runs the migrations once.
   - Acceptance:
-    - Each of the 11 tools requests its expected path and query. This is tested in a table (one parametrized test).
-    - `xbit_list_users({ roleId: 3, length: 5 })` requests `/api/v1/user/by-role/3?start=0&length=5&…`.
-    - `xbit_list_logs({ userId: "7" })` sends `user-id=7`.
-  - Verify: `npm test -- tests/tools.admin.test.ts`
-  - Files: `src/tools/admin.ts`, `src/server.ts`, `tests/tools.admin.test.ts`
-  - Depends on: 3
+    - On an empty DB both tables are created and `schema_migrations` holds `1` and `2`. A second run applies nothing.
+    - Two concurrent `applyMigrations` calls apply each migration exactly once.
+    - With `0002` not applied, `assertSchemaCurrent` throws the "run db:migrate" message.
+    - `migrations/` is included in the published package: add it to `files` in `package.json`.
+  - Verify: `npm run test:integration -- tests/integration/migrations.test.ts`; `npm run build`
+  - Files: `migrations/0001_vault_entries.sql`, `migrations/0002_vault_audit_events.sql`, `src/vault/migrations.ts`, `src/vault/migrate.ts`, `tests/integration/migrations.test.ts` (plus `package.json` scripts and files)
+  - Depends on: 1, 3
 
-- [x] **Task 8: Lookup and form-schema tools** (S)
-  - Description: Create `src/tools/lookups.ts` with a `LOOKUPS` const map (19 kinds → `{ path, paginated }`, per SPEC) and a `FORMS` map (5 forms). `xbit_get_lookup({ kind, ...pagination })` sends pagination only for paginated kinds. `xbit_get_form_schema({ form, evidenceTypeId?, onlyRequired? })` requires `evidenceTypeId` when `form` is `evidence` (`/api/v1/evidence/form/{id}`) and maps a 406 to the spec message. Register in `server.ts`.
+- [ ] **Task 8: `MysqlVaultStore` passes the contract suite** (M)
+  - Description:
+    - Implement `createMysqlVaultStore(config)` in `src/vault/mysql-store.ts`. It calls `assertSchemaCurrent`, then implements every `VaultStore` method using parameterized queries only, with one transaction per changing method and the audit insert inside it.
+    - `upsert` follows the plan: `SELECT … FOR UPDATE`, expire if inactive, then insert or update, with a bounded retry on `ER_LOCK_DEADLOCK`/`ER_DUP_ENTRY`.
+    - Add `tests/integration/vault.mysql.test.ts`, which runs `runVaultContract` and truncates both tables before each test.
   - Acceptance:
-    - Each of the 19 kinds and 5 forms requests its expected path. This is a table test.
-    - `form: "evidence"` without `evidenceTypeId` returns `isError` with a clear message. `onlyRequired: true` sends `only-required=true`.
-    - A bad `kind` is rejected by the enum.
-  - Verify: `npm test -- tests/tools.lookups.test.ts`
-  - Files: `src/tools/lookups.ts`, `src/server.ts`, `tests/tools.lookups.test.ts`
-  - Depends on: 3
+    - `runVaultContract` passes against MySQL with no MySQL-specific skips.
+    - A timestamp with millisecond precision round-trips exactly.
+    - Closing the vault ends the pool, so the Vitest process exits without hanging handles.
+  - Verify: `npm run test:integration`; `npm test`
+  - Files: `src/vault/mysql-store.ts`, `tests/integration/vault.mysql.test.ts`, `tests/integration/db.ts` (truncate and pool helpers)
+  - Depends on: 6, 7
 
-- [x] **Task 9: Catalogue guarantees** (S)
-  - Description: Add `tests/catalogue.test.ts`, which checks:
-    - `listTools` returns exactly the 25 SPEC tool names, every one with `readOnlyHint: true` and a non-empty description.
-    - **GET-only guard:** after calling every tool with valid sample args, the stub fetch has seen only `GET`.
-    - **Coverage:** every GET path in `tests/fixtures/dcm-get-operations.ts` (the 50 rows of SPEC.md Appendix A) matches at least one path requested during the sweep (with path params as wildcards).
-    - **Truncation:** a stubbed huge response is cut down and carries the paging notice.
-  - Acceptance: all four checks pass, and coverage is ≥ 90% lines on `src/dcm-client.ts` and `src/tools/` (`npm test -- --coverage`).
-  - Verify: `npm test -- --coverage`
-  - Files: `tests/catalogue.test.ts`, `tests/fixtures/dcm-get-operations.ts`
-  - Depends on: 4, 5, 6, 7, 8
+- [ ] **Task 9: Concurrency, rollback, plaintext scan and inactivity on MySQL** (S)
+  - Description: Add MySQL-only integration tests for the guarantees the fake can't prove.
+  - Acceptance:
+    - A7: 20 parallel `upsertKey` calls for the same new user produce 1 row, exactly one `created` result, one `created` audit event and 19 `key_replaced` events, and the returned token resolves.
+    - Rollback: a store wrapper whose audit insert fails (forced with a test-only SQL error hook) leaves both tables unchanged after `upsertKey` and `revoke`.
+    - Plaintext scan: after A1–A4 with canary key and token values, `SELECT *` from both tables, cast to hex and text, contains neither canary.
+    - A key replacement and an expiry running concurrently end with a live entry and no `expired` event.
+  - Verify: `npm run test:integration`
+  - Files: `tests/integration/vault.guarantees.test.ts`, `src/vault/mysql-store.ts` (only if a bug is found)
+  - Depends on: 8
 
-### Checkpoint C: Feature-complete
+### Checkpoint C
 
-- [x] SPEC success criteria 1–4 pass
-- [x] Coverage threshold met
-- [x] Review with human before proceeding
+- [ ] The contract suite is green on both stores; Success Criteria 2, 3 and 5 met
+- [ ] `npm run typecheck && npm test && npm run test:integration && npm run build` green
+- [ ] Commit
 
 ---
 
-## Phase 4: Ship
+## Phase 4: Operations and guarantees
 
-- [x] **Task 10: README and sandbox smoke test** (XS)
-  - Description: Write `README.md`: what the server does (read-only), env vars, build and run steps, `claude mcp add` and Claude Desktop config snippets, the tool catalogue table, the case id vs case number note, and how to smoke-test against the sandbox with that day's key. Then run the smoke test with the human.
+- [ ] **Task 10: `vault:purge-inactive` and `vault:rekey` commands** (M)
+  - Description:
+    - `src/vault/purge-inactive.ts`: load the config, call `store.purgeInactive` in batches of 500 until it returns 0, print `purged N inactive entries`, exit 0. On error, print a fixed message and exit 1.
+    - `src/vault/rekey.ts`: repeatedly call `listNotEncryptedWith(activeId, 100)`. For each row, `open` with its key, `seal` with the active key and call `reencrypt`. Print the counts of re-encrypted and skipped rows.
+    - Expose both as `vault:purge-inactive` and `vault:rekey` in `package.json`, and add a programmatic `purgeInactive()` / `rekey()` to `KeyVault`'s module exports so they can be tested without spawning processes.
   - Acceptance:
-    - Following the README from a clean checkout gets a working server.
-    - SPEC criterion 5: `xbit_whoami`, `xbit_list_cases`, `xbit_find_case_by_number` and `xbit_get_case` return real sandbox data in Inspector and Claude Code.
-    - SPEC criterion 6: a bad key gives the 401 tool error and the server stays up.
-  - Verify: manual, with the human, using that day's sandbox key
-  - Files: `README.md`
-  - Depends on: 9
+    - A12: a DB with 3 expired and 2 live entries goes to 2 live entries after a purge, the output is `purged 3 inactive entries` and there are 3 `expired` events. A second run purges 0.
+    - A9: with ring `2:<new>,1:<old>`, rekey moves every row to `master_key_id = 2`. A vault built with ring `2:<new>` alone then resolves every token. A second run re-encrypts 0 rows.
+    - Neither command prints a key, token, hash or DB URL. The test captures stdout and stderr and checks for the canary values.
+  - Verify: `npm run test:integration -- tests/integration/commands.test.ts`; `npm run build && node --env-file=<test env> dist/vault/purge-inactive.js` against the compose DB
+  - Files: `src/vault/purge-inactive.ts`, `src/vault/rekey.ts`, `src/vault/index.ts`, `tests/integration/commands.test.ts` (plus `package.json` scripts)
+  - Depends on: 8
 
-### Checkpoint D: Done
+- [ ] **Task 11: Leak guard, import boundary, coverage thresholds, README** (S)
+  - Description:
+    - `tests/vault/leak-guard.test.ts` triggers every error path (bad input, integrity failure, store failure whose driver error carries the canary in `message` and `sql`, and config errors) with canary values. It asserts that no canary appears in `message`, `stack` or `String(err)`, or in any console output captured during the test.
+    - `tests/vault/boundary.test.ts` scans `src/**/*.ts` outside `src/vault/` for imports of `vault/` other than `vault/index.js`.
+    - Add the `"src/vault/**": { lines: 90 }` threshold to `vitest.config.ts`, excluding `migrate.ts`, `rekey.ts` and `purge-inactive.ts`.
+    - Add a README "Vault (multi-user mode)" section: the env vars, generating a master key, `db:migrate`, a daily `vault:purge-inactive` cron line, and master key rotation followed by `vault:rekey`.
+  - Acceptance:
+    - The leak-guard and boundary tests pass, and the boundary test fails if a temporary bad import is added. Check this manually, then remove the import.
+    - `npm test -- --coverage` shows at least 90% of lines in `src/vault/**`.
+    - The README section's commands match `package.json`.
+  - Verify: `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build`
+  - Files: `tests/vault/leak-guard.test.ts`, `tests/vault/boundary.test.ts`, `vitest.config.ts`, `README.md`
+  - Depends on: 10
 
-- [x] All SPEC success criteria met
-- [x] Ready for review
+### Checkpoint: Complete
+
+- [ ] All 8 Success Criteria in `SPEC-key-vault.md` verified
+- [ ] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green
+- [ ] Update `CAPABILITIES.md` to mark key-vault as done
+- [ ] Review with the human, then write the `http-transport` and `portal-api` specs
