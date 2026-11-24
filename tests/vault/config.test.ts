@@ -1,0 +1,162 @@
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { ConfigError } from "../../src/config.js";
+import { loadVaultConfig } from "../../src/vault/config.js";
+
+const PASSWORD = "p@ss:CANARY/pw";
+const MASTER = randomBytes(32).toString("base64");
+const DB_URL = `mysql://vault:${encodeURIComponent(PASSWORD)}@db.internal:3307/xbit_vault`;
+
+const dir = mkdtempSync(join(tmpdir(), "vault-config-test-"));
+const caPath = join(dir, "ca.pem");
+writeFileSync(
+  caPath,
+  "-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n",
+);
+const notPemPath = join(dir, "not-a-cert.txt");
+writeFileSync(notPemPath, "hello\n");
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const base = { VAULT_DB_URL: DB_URL, VAULT_MASTER_KEYS: `1:${MASTER}` };
+
+function errorText(env: Record<string, string | undefined>): string {
+  try {
+    loadVaultConfig(env);
+  } catch (err) {
+    expect(err).toBeInstanceOf(ConfigError);
+    return (err as Error).message;
+  }
+  throw new Error("expected loadVaultConfig to throw");
+}
+
+describe("loadVaultConfig", () => {
+  it("parses a minimal env with defaults", () => {
+    const config = loadVaultConfig(base);
+    expect(config.db).toEqual({
+      host: "db.internal",
+      port: 3307,
+      user: "vault",
+      password: PASSWORD,
+      database: "xbit_vault",
+      tls: { mode: "required" },
+      poolSize: 10,
+    });
+    expect(config.masterKeys.activeId).toBe(1);
+    expect(config.inactivityDays).toBe(180);
+  });
+
+  it("defaults the port to 3306 and allows an empty password", () => {
+    const config = loadVaultConfig({
+      ...base,
+      VAULT_DB_URL: "mysql://vault@localhost/xbit_vault",
+    });
+    expect(config.db.port).toBe(3306);
+    expect(config.db.password).toBe("");
+  });
+
+  it("reads overrides", () => {
+    const k2 = randomBytes(32).toString("base64");
+    const config = loadVaultConfig({
+      ...base,
+      VAULT_DB_TLS: "required",
+      VAULT_DB_TLS_CA: caPath,
+      VAULT_DB_POOL_SIZE: "25",
+      VAULT_MASTER_KEYS: `2:${k2},1:${MASTER}`,
+      VAULT_INACTIVITY_DAYS: "30",
+    });
+    expect(config.db.tls).toEqual({
+      mode: "required",
+      ca: expect.any(Buffer),
+    });
+    if (config.db.tls.mode !== "required") throw new Error("unreachable");
+    expect(config.db.tls.ca?.toString()).toContain("BEGIN CERTIFICATE");
+    expect(config.db.poolSize).toBe(25);
+    expect(config.masterKeys.ids).toEqual([2, 1]);
+    expect(config.inactivityDays).toBe(30);
+  });
+
+  it("allows TLS off (local Docker tests)", () => {
+    expect(loadVaultConfig({ ...base, VAULT_DB_TLS: "off" }).db.tls).toEqual({
+      mode: "off",
+    });
+  });
+
+  it("names every missing required variable at once", () => {
+    const text = errorText({});
+    expect(text).toMatch(/^Invalid vault configuration:/);
+    expect(text).toContain("VAULT_DB_URL is required");
+    expect(text).toContain("VAULT_MASTER_KEYS is required");
+  });
+
+  it.each([
+    ["not a URL", "nope"],
+    ["wrong scheme", "postgres://vault@db/xbit"],
+    ["no database", "mysql://vault:pw@db.internal:3306"],
+    ["no database (slash only)", "mysql://vault:pw@db.internal:3306/"],
+    ["nested path", "mysql://vault:pw@db.internal/a/b"],
+    ["no user", "mysql://db.internal/xbit"],
+    ["query parameters", "mysql://vault:pw@db.internal/xbit?ssl=false"],
+    ["fragment", "mysql://vault:pw@db.internal/xbit#x"],
+    ["bad percent-encoding", "mysql://vault:%zz@db.internal/xbit"],
+  ])("rejects VAULT_DB_URL with %s", (_label, url) => {
+    expect(errorText({ ...base, VAULT_DB_URL: url })).toMatch(
+      /- VAULT_DB_URL /,
+    );
+  });
+
+  it.each([
+    ["VAULT_DB_TLS", "maybe"],
+    ["VAULT_DB_TLS", "REQUIRED"],
+    ["VAULT_DB_TLS_CA", join(dir, "missing.pem")],
+    ["VAULT_DB_TLS_CA", notPemPath],
+    ["VAULT_DB_TLS_CA", dir],
+    ["VAULT_DB_POOL_SIZE", "0"],
+    ["VAULT_DB_POOL_SIZE", "1001"],
+    ["VAULT_DB_POOL_SIZE", "ten"],
+    ["VAULT_INACTIVITY_DAYS", "0"],
+    ["VAULT_INACTIVITY_DAYS", "3651"],
+    ["VAULT_INACTIVITY_DAYS", "1.5"],
+    ["VAULT_INACTIVITY_DAYS", ""],
+  ])("rejects %s=%j", (name, value) => {
+    expect(errorText({ ...base, [name]: value })).toContain(`- ${name} `);
+  });
+
+  it("rejects a CA when TLS is off", () => {
+    expect(
+      errorText({ ...base, VAULT_DB_TLS: "off", VAULT_DB_TLS_CA: caPath }),
+    ).toContain("- VAULT_DB_TLS_CA ");
+  });
+
+  it("reports master key ring problems under VAULT_MASTER_KEYS", () => {
+    expect(
+      errorText({ ...base, VAULT_MASTER_KEYS: `1:${MASTER},1:${MASTER}` }),
+    ).toMatch(/- VAULT_MASTER_KEYS entry 2 repeats an id/);
+  });
+
+  it("never echoes env values in errors", () => {
+    const text = errorText({
+      VAULT_DB_URL: `mysql://vault:${encodeURIComponent(PASSWORD)}@db.internal/xbit?ssl=0`,
+      VAULT_MASTER_KEYS: `1:${MASTER.slice(0, -2)}`,
+      VAULT_DB_TLS: "CANARY-tls",
+      VAULT_DB_TLS_CA: join(dir, "CANARY-missing.pem"),
+      VAULT_DB_POOL_SIZE: "CANARY",
+      VAULT_INACTIVITY_DAYS: "CANARY",
+    });
+    // Six problems, one line each.
+    expect(text.split("\n").filter((l) => l.startsWith("  - "))).toHaveLength(
+      6,
+    );
+    for (const secret of ["CANARY", "db.internal", MASTER.slice(0, 20)]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).not.toContain(encodeURIComponent(PASSWORD));
+  });
+
+  it("keeps master key bytes hidden when the whole config is serialized", () => {
+    const config = loadVaultConfig(base);
+    expect(JSON.stringify(config)).not.toContain(MASTER);
+  });
+});

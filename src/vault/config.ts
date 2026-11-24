@@ -1,0 +1,162 @@
+import { readFileSync, statSync } from "node:fs";
+import { z } from "zod";
+import { ConfigError } from "../config.js";
+import { MasterKeyRing, parseMasterKeyRing } from "./crypto.js";
+import { VaultInputError } from "./errors.js";
+
+// Vault env parsing (SPEC-key-vault.md, "Configuration"). Same rules as
+// src/config.ts: zod, fixed-string messages, no env value ever echoed back.
+
+export type VaultDbTls = { mode: "required"; ca?: Buffer } | { mode: "off" };
+
+export interface VaultDbConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+  tls: VaultDbTls;
+  poolSize: number;
+}
+
+export interface VaultConfig {
+  db: VaultDbConfig;
+  masterKeys: MasterKeyRing;
+  inactivityDays: number;
+}
+
+const DATABASE_NAME = /^[A-Za-z0-9_$-]{1,64}$/;
+const MASTER_KEYS_PREFIX = "VAULT_MASTER_KEYS ";
+
+function intInRange(min: number, max: number) {
+  const message = `must be an integer from ${min} to ${max}`;
+  return z
+    .string()
+    .regex(/^\d+$/, { error: message })
+    .transform(Number)
+    .refine((n) => n >= min && n <= max, { error: message });
+}
+
+const DbUrl = z.string({ error: "is required" }).transform((value, ctx) => {
+  const fail = (message: string) => {
+    ctx.addIssue({ code: "custom", message });
+    return z.NEVER;
+  };
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return fail("must be a URL like mysql://user:pass@host:3306/dbname");
+  }
+  if (url.protocol !== "mysql:") return fail("must use the mysql:// scheme");
+  if (url.search || url.hash) {
+    return fail(
+      "must not contain query parameters or a fragment (use VAULT_DB_TLS*)",
+    );
+  }
+  if (!url.hostname) return fail("must include a host");
+  const database = url.pathname.replace(/^\//, "");
+  if (!DATABASE_NAME.test(database)) {
+    return fail("must end with a database name, e.g. /xbit_vault");
+  }
+  let user: string;
+  let password: string;
+  try {
+    user = decodeURIComponent(url.username);
+    password = decodeURIComponent(url.password);
+  } catch {
+    return fail("has invalid percent-encoding in the user or password");
+  }
+  if (!user) return fail("must include a user");
+  return {
+    host: url.hostname,
+    port: url.port ? Number(url.port) : 3306,
+    user,
+    password,
+    database,
+  };
+});
+
+const CaPath = z.string().transform((path, ctx) => {
+  let pem: Buffer;
+  try {
+    if (!statSync(path).isFile()) throw new Error("not a file");
+    pem = readFileSync(path);
+  } catch {
+    ctx.addIssue({ code: "custom", message: "must be a readable file" });
+    return z.NEVER;
+  }
+  if (!pem.includes("-----BEGIN CERTIFICATE-----")) {
+    ctx.addIssue({
+      code: "custom",
+      message: "must contain a PEM certificate",
+    });
+    return z.NEVER;
+  }
+  return pem;
+});
+
+const MasterKeys = z
+  .string({ error: "is required" })
+  .transform((value, ctx) => {
+    try {
+      return parseMasterKeyRing(value);
+    } catch (err) {
+      if (!(err instanceof VaultInputError)) throw err;
+      // parseMasterKeyRing's fixed messages already start with the var name.
+      ctx.addIssue({
+        code: "custom",
+        message: err.message.startsWith(MASTER_KEYS_PREFIX)
+          ? err.message.slice(MASTER_KEYS_PREFIX.length)
+          : "is invalid",
+      });
+      return z.NEVER;
+    }
+  });
+
+const EnvSchema = z
+  .object({
+    VAULT_DB_URL: DbUrl,
+    VAULT_DB_TLS: z
+      .enum(["required", "off"], { error: "must be 'required' or 'off'" })
+      .optional(),
+    VAULT_DB_TLS_CA: CaPath.optional(),
+    VAULT_DB_POOL_SIZE: intInRange(1, 1000).optional(),
+    VAULT_MASTER_KEYS: MasterKeys,
+    VAULT_INACTIVITY_DAYS: intInRange(1, 3650).optional(),
+  })
+  .superRefine((env, ctx) => {
+    if (env.VAULT_DB_TLS === "off" && env.VAULT_DB_TLS_CA) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["VAULT_DB_TLS_CA"],
+        message: "must not be set when VAULT_DB_TLS is off",
+      });
+    }
+  });
+
+export function loadVaultConfig(
+  env: Record<string, string | undefined> = process.env,
+): VaultConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map(
+      (issue) => `  - ${String(issue.path[0])} ${issue.message}`,
+    );
+    throw new ConfigError(
+      `Invalid vault configuration:\n${problems.join("\n")}`,
+    );
+  }
+  const e = parsed.data;
+  const tls: VaultDbTls =
+    e.VAULT_DB_TLS === "off"
+      ? { mode: "off" }
+      : e.VAULT_DB_TLS_CA
+        ? { mode: "required", ca: e.VAULT_DB_TLS_CA }
+        : { mode: "required" };
+  return {
+    db: { ...e.VAULT_DB_URL, tls, poolSize: e.VAULT_DB_POOL_SIZE ?? 10 },
+    masterKeys: e.VAULT_MASTER_KEYS,
+    inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180,
+  };
+}
