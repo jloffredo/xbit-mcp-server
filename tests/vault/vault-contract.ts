@@ -77,7 +77,9 @@ export function runVaultContract(
     });
 
     afterEach(async () => {
-      await vault.close();
+      // Undefined if setup failed: don't hide that error behind this one.
+      await (vault as KeyVault | undefined)?.close();
+      vault = undefined as unknown as KeyVault;
     });
 
     describe("A1: upsertKey creates an entry and returns its token once", () => {
@@ -542,6 +544,54 @@ export function runVaultContract(
         );
         at(DAY + 1);
         expect(await short.resolve(r.token)).toBeNull();
+      });
+    });
+
+    // The vault normally checks before calling these, so their "nothing to do"
+    // paths only run when a concurrent request got there first. They are store
+    // guarantees, so test them on the store directly.
+    describe("store no-op paths (reached only in races)", () => {
+      const DAY = 86_400_000;
+      const later = (ms: number) => new Date(T0.getTime() + ms);
+
+      it("delete of a missing entry returns false and audits nothing", async () => {
+        expect(await h.store.delete(ALICE, later(1))).toBe(false);
+        expect(await h.auditEvents()).toEqual([]);
+      });
+
+      it("expireIfInactive leaves an active entry alone", async () => {
+        await createAlice();
+        const row = await h.store.findByUserId(ALICE);
+        // Cutoff before the entry's activity: it is not inactive.
+        expect(
+          await h.store.expireIfInactive(row!.id, later(-1), later(DAY)),
+        ).toBe(false);
+        expect(await h.store.findByUserId(ALICE)).not.toBeNull();
+        expect(await events()).toEqual([[ALICE, "created"]]);
+      });
+
+      it("expireIfInactive of an unknown id returns false and audits nothing", async () => {
+        expect(
+          await h.store.expireIfInactive(987_654, later(DAY), later(DAY)),
+        ).toBe(false);
+        expect(await h.auditEvents()).toEqual([]);
+      });
+
+      it("replaceToken leaves an inactive entry alone", async () => {
+        const token = await createAlice();
+        const before = await h.store.findByUserId(ALICE);
+        expect(
+          await h.store.replaceToken(
+            ALICE,
+            hashToken(`xbv1_${"B".repeat(43)}`),
+            later(DAY), // cutoff after the entry's activity: inactive
+            later(DAY),
+          ),
+        ).toBe(false);
+        const after = await h.store.findByUserId(ALICE);
+        expect(after?.tokenHash.equals(hashToken(token))).toBe(true);
+        expect(after?.tokenIssuedAt).toEqual(before?.tokenIssuedAt);
+        expect(await events()).toEqual([[ALICE, "created"]]);
       });
     });
 

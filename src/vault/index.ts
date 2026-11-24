@@ -3,6 +3,7 @@ import { aadFor, open, seal, type MasterKeyRing } from "./crypto.js";
 import {
   VaultInputError,
   VaultIntegrityError,
+  VaultSchemaError,
   VaultUnavailableError,
 } from "./errors.js";
 import { isInactive, lastActivity, type VaultStore } from "./store.js";
@@ -11,7 +12,15 @@ import { generateToken, hashToken, isWellFormedToken } from "./token.js";
 // The vault's public API (SPEC-key-vault.md, "Public API"). Other modules
 // import from this file only.
 
-export { VaultInputError, VaultIntegrityError, VaultUnavailableError };
+export {
+  VaultInputError,
+  VaultIntegrityError,
+  VaultSchemaError,
+  VaultUnavailableError,
+};
+export { loadVaultConfig, loadVaultDbConfig } from "./config.js";
+export type { VaultConfig, VaultDbConfig } from "./config.js";
+export { createMysqlVaultStore } from "./mysql-store.js";
 export type { MasterKeyRing } from "./crypto.js";
 export type { VaultStore } from "./store.js";
 
