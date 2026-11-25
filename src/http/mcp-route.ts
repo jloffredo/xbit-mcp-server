@@ -3,6 +3,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { DcmClient } from "../dcm-client.js";
 import { createServer as createMcpServer } from "../server.js";
 import type { KeyVault } from "../vault/index.js";
+import { notFound } from "./errors.js";
 
 export interface McpRouteDeps {
   vault: Pick<KeyVault, "resolve">;
@@ -27,7 +28,7 @@ export function mcpRoute(
     try {
       const entry = await deps.vault.resolve(req.params.token);
       if (!entry) {
-        res.status(404).end(); // Fixed JSON-RPC body arrives in Task 3.
+        notFound(req, res, next);
         return;
       }
 
@@ -48,7 +49,7 @@ export function mcpRoute(
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (err) {
-      next(err); // Mapped to fixed bodies in Task 3; never surfaced as text.
+      next(err); // errorHandler maps it to a fixed body.
     }
   };
 }

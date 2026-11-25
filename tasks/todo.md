@@ -63,7 +63,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 
 ## Phase 2: Hardening the endpoint
 
-- [ ] **Task 3: Token and vault error responses** (M)
+- [x] **Task 3: Token and vault error responses** (M)
   - Description:
     - `src/http/errors.ts`: the fixed JSON-RPC bodies (`id: null`), `sendRpcError(res, status)`, `toHttpError(err)` and the final error handler, which never reads `err.message`.
     - The route maps `VaultUnavailableError` → 503 with `Retry-After: 5`, and `VaultIntegrityError` → 500 plus one `vault_integrity_failure` log event.
@@ -77,6 +77,13 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/`
   - Files: `src/http/errors.ts`, `src/http/mcp-route.ts`, `src/http/app.ts`, `tests/http/errors.test.ts`
   - Depends on: 2
+  - Done 2026-11-25.
+    - Added beyond the task: a catch-all `app.use(notFound)` for **every** unmatched path. Express's default 404 page is `Cannot GET /path`, which would echo a mistyped URL holding a token (for example `/mpc/<token>`). Tested.
+    - `app.set("etag", false)`: responses are `no-store`, and an ETag would only add a per-body fingerprint.
+    - `toHttpError` already maps body-parser `entity.too.large` and `entity.parse.failed` by `err.type`. Their tests belong to Task 4 (H8).
+    - `HttpAppDeps.log` was added now (default stdout), because H9 needs the integrity event. Task 6 builds the request log on it.
+    - When headers were already sent (an error mid-response), the handler destroys the socket instead of writing a second response.
+    - Mutation check: removing `app.use(errorHandler(log))` makes the three H9 tests fail.
 
 - [ ] **Task 4: Guards: response headers, Host/Origin, content-type, body limits** (M)
   - Description:
