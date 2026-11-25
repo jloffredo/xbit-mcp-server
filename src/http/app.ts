@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import express, { type Express, type Router } from "express";
 import type { createServer } from "../server.js";
 import type { KeyVault } from "../vault/index.js";
 import type { HttpConfig } from "./config.js";
@@ -7,12 +7,15 @@ import { hostAndOrigin, requireJson, securityHeaders } from "./guards.js";
 import { healthz, readyz } from "./health.js";
 import { mcpRoute, notFoundGate } from "./mcp-route.js";
 import { createFixedWindowLimiter } from "./rate-limit.js";
+import { staticUi } from "./static-ui.js";
 import { requestLog } from "./request-log.js";
 
 export interface HttpAppDeps {
   vault: Pick<KeyVault, "resolve" | "ping">;
   dcm: { baseUrl: string; timeoutMs: number; fetch?: typeof fetch };
   config: HttpConfig;
+  /** portal-api's router, mounted at /api behind the same guards (H16). */
+  apiRouter?: Router;
   /** Where log lines go (one JSON object per line). Default: stdout. */
   log?: (line: string) => void;
   /** How long /readyz waits for vault.ping(). Default: 2000 ms. */
@@ -72,6 +75,9 @@ export function createHttpApp(deps: HttpAppDeps): Express {
       }),
     )
     .all(methodNotAllowed);
+
+  if (deps.apiRouter) app.use("/api", deps.apiRouter);
+  if (deps.config.portalUiDir) app.use(...staticUi(deps.config.portalUiDir));
 
   // `/mcp`, `/mcp/` and `/mcp/<token>/<more>` (H19), and every other path no
   // route matches: one fixed 404 that never echoes the path.

@@ -206,7 +206,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - The 2 s timeout is `HttpAppDeps.readyTimeoutMs`, injected rather than faked with fake timers, because those deadlock real sockets. One test checks the default actually waits about 2 s.
     - Tests and code were written together. Mutation check: moving the health routes behind the Host guard makes 7 of the 9 tests fail.
 
-- [ ] **Task 10: `/api` mount and static portal UI** (S)
+- [x] **Task 10: `/api` mount and static portal UI** (S)
   - Description:
     - `deps.apiRouter` is mounted at `/api` behind the same headers and Host/Origin guards. Without it, `/api/*` gets a JSON 404.
     - When `config.portalUiDir` is set: `express.static` (no dotfiles, no directory index redirect), plus an SPA fallback for `GET` with `Accept: text/html` outside `/mcp`, `/api`, `/healthz` and `/readyz`.
@@ -215,6 +215,11 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/portal-mounts.test.ts`
   - Files: `src/http/app.ts`, `src/http/static-ui.ts`, `tests/http/portal-mounts.test.ts`
   - Depends on: 4
+  - Done 2026-11-25.
+    - `express.static` and `sendFile` run with `cacheControl`, `etag` and `lastModified` off. By default they set `Cache-Control: public, max-age=0`, which would replace H12's `no-store`. Tested on a file and on `index.html`.
+    - The SPA fallback answers `GET` and `HEAD` only, when `req.accepts(["html","json"])` picks `html` (so `*/*` also gets `index.html`). It skips reserved paths and any path with a dot-segment.
+    - Even if the UI build contains files under `mcp/` or `api/`, they're never served (fixture plus mutation check: removing the reserved-path check makes the test fail).
+    - **For portal-ui:** HTML gets no Content-Security-Policy yet. The portal-ui spec should define one, along with whether hashed assets may be cached (they're `no-store` for now).
 
 - [ ] **Task 11: `main.ts`, scripts, graceful shutdown, MySQL integration** (M)
   - Description:
