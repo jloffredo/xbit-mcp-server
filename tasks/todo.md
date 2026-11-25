@@ -145,7 +145,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 
 - [x] `npm run typecheck && npm test` green (458 tests)
 - [x] H1–H13 and H19 each have a named passing test
-- [ ] Commit, then review with the user before Phase 3
+- [x] Commit, then review with the user before Phase 3 (reviewed 2026-11-25; health endpoints exempt from the Host check)
 
 ---
 
@@ -184,7 +184,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Description:
     - `GET /healthz` → 200 `{"status":"ok"}`.
     - `GET /readyz` → `vault.ping()` raced against a 2 s timeout → 200 `{"status":"ready"}`, or 503 `{"status":"unavailable"}`.
-    - Both are mounted after the header and Host guards but outside the `/mcp` limiters.
+    - Both are mounted after the security headers but **before** the Host/Origin guard, and outside the `/mcp` limiters (user decision at Checkpoint B, 2026-11-25). Test: `Host: 10.0.0.7` gets 200 on `/healthz`, but still gets 403 on `/mcp/:token`.
   - Acceptance:
     - **H15:** `/healthz` doesn't call the vault (spy). `/readyz` gives 200 normally, 503 when ping throws, and 503 when ping hangs (fake timers). The bodies are exactly as specified. Neither endpoint calls DCM or changes a limiter count.
   - Verify: `npm test -- tests/http/health.test.ts`
