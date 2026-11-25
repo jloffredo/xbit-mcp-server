@@ -1,0 +1,36 @@
+# Caddy in front of xbit-mcp-server HTTP mode (SPEC-http-transport.md, "Proxy requirements").
+#
+# - Caddy gets a certificate for the site name automatically and terminates TLS.
+# - Node listens on plain HTTP on loopback (HTTP_HOST=127.0.0.1, HTTP_PORT=3000).
+# - PUBLIC_BASE_URL must be https://mcp.example.org (the site name below).
+# - Caddy keeps the original Host header and sets X-Forwarded-For by default.
+#   With Caddy on the same host, the server's default HTTP_TRUST_PROXY=loopback is right.
+#
+# Every user's MCP URL is https://mcp.example.org/mcp/<token>, and the token is the
+# credential. The log filters below rewrite any token (xbv1_…) in the logged URI to
+# [redacted]. Keep both. Checked by docs/proxy/verify.sh.
+
+{
+	# Caddy's own log also records the request URI: reverse_proxy logs one on
+	# every upstream error (e.g. while the server restarts). Filter it too.
+	log default {
+		output stderr
+		format filter {
+			request>uri regexp xbv1_[A-Za-z0-9_-]+ [redacted]
+		}
+	}
+}
+
+mcp.example.org {
+	log {
+		output stdout
+		format filter {
+			request>uri regexp xbv1_[A-Za-z0-9_-]+ [redacted]
+		}
+	}
+
+	reverse_proxy 127.0.0.1:3000 {
+		# Don't buffer MCP responses.
+		flush_interval -1
+	}
+}

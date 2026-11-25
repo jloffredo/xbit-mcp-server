@@ -72,7 +72,10 @@ security headers → Host / Origin check (403) → method check (405)
 ### Proxy requirements (documented in the README, not enforced)
 
 - Terminate TLS, forward to `HTTP_HOST:HTTP_PORT`, pass the original `Host` header, and set `X-Forwarded-For`.
-- **Redact `/mcp/<token>` in access logs.** The README gives a tested Caddy `log` filter and an nginx `map` that rewrite the path to `/mcp/[redacted]`.
+- **Keep tokens out of every proxy log.** `docs/proxy/` has tested Caddy and nginx examples, and `docs/proxy/verify.sh` runs both in Docker with TLS and checks their logs, including with the upstream down. _(Updated in Task 13.)_
+  - Both redact any `xbv1_…` token anywhere in the logged URI, so a mistyped path or a query string is covered as well as `/mcp/<token>`.
+  - **Caddy** also filters its `log default`, because `reverse_proxy` logs the request URI there on upstream errors, outside the site's access log.
+  - **nginx**'s error log prints the raw request line on upstream errors and can't be reformatted, so the example sets that server's `error_log` to `crit`. The trade-off: no nginx upstream-error lines for it.
 - Don't buffer or cache `/mcp` responses.
 
 ## Configuration
@@ -108,31 +111,42 @@ Client:       claude mcp add --transport http xbit-remote https://<host>/mcp/<to
 
 ## Project Structure
 
+As built (updated 2026-11-25, Task 13):
+
 ```
 src/http/
-  main.ts          → entrypoint: loadHttpConfig, createMysqlVaultStore, createKeyVault, createHttpApp, listen, signal handling
-  config.ts        → loadHttpConfig
-  app.ts           → createHttpApp(deps): Express (no listen; tests call listen(0))
-  mcp-route.ts     → POST /mcp/:token handler (resolve → DcmClient → McpServer → transport)
+  main.ts          → entrypoint: loadHttpConfig → createMysqlVaultStore → createKeyVault → createHttpApp → serve, signal handling
+  serve.ts         → serve(): listen, startup/stop log lines, graceful stop (drain ≤ 10 s, then close the vault)
+  config.ts        → loadHttpConfig, HttpConfig, HTTP_DEFAULTS
+  app.ts           → createHttpApp(deps): Express (never listens)
+  mcp-route.ts     → POST /mcp/:token (resolve → per-user limit → DcmClient → McpServer → transport), per-IP 404 gate
   guards.ts        → security headers, Host/Origin check, content-type check
+  health.ts        → /healthz, /readyz (mounted before the Host guard)
+  static-ui.ts     → portal UI files + SPA fallback, reserved paths excluded
   rate-limit.ts    → fixed-window counter with injected clock and bounded size
-  request-log.ts   → one JSON line per request, route templates only
+  request-log.ts   → one JSON line per request: route templates, allowlisted RPC/tool names
   errors.ts        → fixed JSON-RPC error bodies and the app's error handler
 tests/http/
-  config.test.ts
-  rate-limit.test.ts
-  mcp.test.ts         → H1–H12, H16, H18: real MCP Client (StreamableHTTPClientTransport) ↔ createHttpApp on port 0, in-memory vault, stubbed DCM fetch
-  request-log.test.ts → H13
-  health.test.ts      → H15
-  leak-guard.test.ts  → H14
-  shutdown.test.ts    → H17 (child process)
+  helpers.ts             → startApp (in-memory vault, stub DCM fetch, real port), rawRequest, connectClient
+  mcp.test.ts            → H1, H2, H4, H5, H10, per-request lifecycle, GET-only guard
+  errors.test.ts         → H3, H6, H9, H19, unmatched paths
+  guards.test.ts         → H7, H8, H12
+  rate-limit.test.ts, limits.test.ts → H11
+  request-log.test.ts    → H13
+  leak-guard.test.ts     → H14
+  health.test.ts         → H15
+  portal-mounts.test.ts  → H16
+  shutdown.test.ts       → H17 (serve(), in-process)
+  config.test.ts         → H18 and the rest of the configuration rules
+  stdio-unchanged.test.ts → Success Criterion 4
 tests/integration/
-  http.mysql.test.ts  → H1, H4, H5 and H17 against MySQL 8.4 through dist/http/main.js
+  http.mysql.test.ts     → H1, H4, H5, H15, H17: src/http/main.ts as a child process against MySQL 8.4 and a stub DCM server
 docs/proxy/
   Caddyfile.example, nginx.conf.example → TLS + token redaction
+  verify.sh                             → runs both in Docker and checks their logs
 ```
 
-`createHttpApp` takes `{ vault, dcm: { baseUrl, timeoutMs, fetch? }, config, apiRouter?, log?, now? }`, so tests inject the in-memory vault, a stub `fetch` and a clock.
+`createHttpApp` takes `{ vault, dcm: { baseUrl, timeoutMs, fetch? }, config, apiRouter?, log?, now?, readyTimeoutMs?, createServer? }`, so tests inject the in-memory vault, a stub `fetch`, a clock and a readiness timeout.
 
 ## Code Style
 

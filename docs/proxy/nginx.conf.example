@@ -1,0 +1,54 @@
+# nginx in front of xbit-mcp-server HTTP mode (SPEC-http-transport.md, "Proxy requirements").
+# Put this file in /etc/nginx/conf.d/ (it is included inside the `http {}` block).
+#
+# - nginx terminates TLS. Node listens on plain HTTP on loopback
+#   (HTTP_HOST=127.0.0.1, HTTP_PORT=3000).
+# - PUBLIC_BASE_URL must be https://mcp.example.org (the server_name below).
+# - With nginx on the same host, the server's default HTTP_TRUST_PROXY=loopback is right.
+#
+# Every user's MCP URL is https://mcp.example.org/mcp/<token>, and the token is the
+# credential. nginx's default log formats print the raw request line, so this
+# server uses its own access log format with the URI redacted. Checked by
+# docs/proxy/verify.sh.
+
+# Any /mcp path is logged as /mcp/[redacted]; any other URI holding a token
+# (a mistyped path, a query string) is logged as [redacted].
+map $request_uri $xbit_log_uri {
+    ~^/mcp([/?]|$)  /mcp/[redacted];
+    ~xbv1_          [redacted];
+    default         $request_uri;
+}
+
+log_format xbit_redacted '$remote_addr - [$time_local] "$request_method $xbit_log_uri $server_protocol" '
+                         '$status $body_bytes_sent $request_time';
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name mcp.example.org;
+
+    ssl_certificate     /etc/ssl/xbit/fullchain.pem;
+    ssl_certificate_key /etc/ssl/xbit/privkey.pem;
+
+    access_log /var/log/nginx/access.log xbit_redacted;
+
+    # nginx's error log also prints the raw request line ("POST /mcp/<token> …")
+    # on upstream errors, and its format can't be changed. Logging only `crit`
+    # here keeps tokens out, at the cost of not logging upstream connection
+    # errors for this server. Watch xbit-mcp-server's own logs and /readyz instead.
+    error_log /var/log/nginx/error.log crit;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        # Keep the original Host (with any port): the server checks it against PUBLIC_BASE_URL.
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Don't buffer or cache MCP responses.
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 120s;
+    }
+}

@@ -281,7 +281,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - **Mutation checks, all caught:** logging `url: req.originalUrl` (6 tests fail); removing the custom error handler so Express's default runs (2 fail); an error body built from `err.message` (2 fail).
     - **Coverage:** `src/http/**` at **99.23% lines** (threshold 90%, `main.ts` excluded). 536 unit tests green.
 
-- [ ] **Task 13: README and proven proxy examples** (S)
+- [x] **Task 13: README and proven proxy examples** (S)
   - Description:
     - README "HTTP mode" section: what it is, every config variable (matching the spec table), `start:http`, the client command (`claude mcp add --transport http …`), health endpoints, and the proxy requirements (TLS, keep Host, `X-Forwarded-For`, no buffering, **token redaction**).
     - `docs/proxy/Caddyfile.example` and `docs/proxy/nginx.conf.example`.
@@ -293,11 +293,20 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `bash docs/proxy/verify.sh`; `npm run build`
   - Files: `README.md`, `docs/proxy/Caddyfile.example`, `docs/proxy/nginx.conf.example`, `docs/proxy/verify.sh`, `CAPABILITIES.md`
   - Depends on: 11
+  - Done 2026-11-25.
+    - **Found by `verify.sh`:** Caddy's site `log` filter isn't enough. With the upstream down, `reverse_proxy` logs the full request, URI included, through Caddy's **default** logger (`http.log.error.log0`). The example now also filters `log default`.
+    - **nginx error log:** it prints the raw request line on upstream errors, and that line can't be reformatted. The example sets the server's `error_log` to `crit`, and the README states the trade-off.
+    - **Redaction:** both examples redact any `xbv1_…` anywhere in the logged URI, not just under `/mcp`.
+    - **What `verify.sh` does:** runs Caddy 2 and nginx 1.27 with TLS on the host network, using the examples with only the site name, ports and cert paths swapped. It sends four requests: `/mcp/<token>`, a token in the query string, a mistyped path, and one with the upstream down. Then it checks that the token is absent from all proxy logs, that `[redacted]` is present, that the original `Host:port` reached the upstream, and that `X-Forwarded-For` is set.
+    - Output (2026-11-25): `PASS caddy … PASS nginx … All proxy checks passed.` Mutation check: switching nginx back to the default `main` log format → `FAIL: nginx: token found in proxy logs`.
+    - **README:** new "HTTP mode (multi-user)" section (config table, run, client command, health and logs, proxy requirements). It says plainly that registration (the portal) isn't built yet. The vault section's "not built yet" note is removed. The config table matches the spec's, except that `VAULT_*` is linked rather than repeated. The commands match `package.json`.
+    - The spec's "Proxy requirements" and "Project Structure" sections now describe what was built.
+    - `CAPABILITIES.md`: http-transport is marked "built; manual smoke pending". It becomes "done" after the smoke test below.
 
 ### Checkpoint: Complete
 
-- [ ] Success Criteria 1–4 and 6 in `SPEC-http-transport.md` verified
+- [x] Success Criteria 1–4 and 6 in `SPEC-http-transport.md` verified (2026-11-25)
 - [ ] Success Criterion 5 (manual smoke): ask the user for that day's DCM sandbox key. Seed it with a throwaway script outside the repo, then use MCP Inspector and Claude Code `--transport http` with `xbit_whoami` and `xbit_list_cases`. Revoke and confirm 404.
-- [ ] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green
+- [x] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green (536 unit, `src/http` 99.23% lines; 116 integration; Prettier clean)
 - [ ] Reviewed and approved
 - [ ] Next: write the `portal-api` spec

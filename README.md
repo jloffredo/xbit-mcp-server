@@ -4,7 +4,8 @@ A **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server
 
 - 25 curated `xbit_*` tools covering all 50 GET operations of DCM API v1.0.4
 - Every tool is annotated `readOnlyHint: true`. The HTTP client has no method other than `get`, and a test asserts that only `GET` requests are ever issued
-- stdio transport; one DCM instance and one API key per server process
+- **stdio mode:** one DCM instance and one API key per server process (`dist/index.js`)
+- **HTTP mode (multi-user):** each DCM user gets a personal MCP URL, backed by their own key in an encrypted vault (`dist/http/main.js`, see [HTTP mode](#http-mode-multi-user))
 
 See [`SPEC.md`](SPEC.md) for the full specification.
 
@@ -168,7 +169,7 @@ Responses over ~100 KB are truncated with a note to page with `start` / `length`
 
 ## Vault (multi-user mode)
 
-> **In progress.** The vault stores each DCM user's API key, encrypted, behind a private capability URL. The HTTP transport and portal that use it are not built yet (see [`CAPABILITIES.md`](CAPABILITIES.md)), so the stdio server above does not use the vault. This section covers running its database and maintenance commands. The design is in [`SPEC-key-vault.md`](SPEC-key-vault.md).
+The vault stores each DCM user's API key, encrypted, behind a private capability URL. [HTTP mode](#http-mode-multi-user) uses it. The stdio server doesn't. This section covers running its database and maintenance commands. The design is in [`SPEC-key-vault.md`](SPEC-key-vault.md).
 
 ### Vault configuration
 
@@ -232,11 +233,85 @@ It prints `purged N inactive entries` and exits 0. It can be re-run safely.
 
 Users' capability URLs keep working throughout. Rekeying doesn't count as use, so it doesn't extend any entry's expiry.
 
+## HTTP mode (multi-user)
+
+One server for many DCM users. Each user's MCP URL is `https://<host>/mcp/<token>`. The server looks the token up in the [vault](#vault-multi-user-mode), calls DCM with **that user's** key, and serves the same 25 read-only tools as stdio. DCM alone decides what each user can see. The design is in [`SPEC-http-transport.md`](SPEC-http-transport.md).
+
+> **Registration isn't built yet.** The portal where users register their key and get their URL is the next module (`portal-api` and `portal-ui` in [`CAPABILITIES.md`](CAPABILITIES.md)). Until then, HTTP mode only serves entries created through the vault API.
+
+**The URL is the credential.** Anyone who has it can read what that DCM user can read. It shows up in the client's MCP config, so treat that config as secret. A lost URL can be replaced, which revokes the old one, but it can never be shown again.
+
+### HTTP configuration
+
+HTTP mode needs the [vault variables](#vault-configuration) plus these. Put them all in one `chmod 600` env file outside the repository.
+
+| Variable                      | Required            | Description                                                                                                                                                                                        |
+| ----------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_BASE_URL`             | yes                 | The public origin, e.g. `https://mcp.example.org`. `https:` only (`http:` is allowed for `localhost`/`127.0.0.1`). No path or query. Requests with any other `Host`, or another `Origin`, get 403. |
+| `DCM_BASE_URL`                | yes                 | As in stdio mode                                                                                                                                                                                   |
+| `DCM_TIMEOUT_MS`              | no                  | As in stdio mode (default `30000`)                                                                                                                                                                 |
+| `DCM_API_KEY`                 | **must not be set** | Each request uses its user's own key. The server refuses to start if a shared key is set.                                                                                                          |
+| `HTTP_HOST`                   | no                  | Bind address (default `127.0.0.1`). Keep it on loopback or a private address behind the proxy.                                                                                                     |
+| `HTTP_PORT`                   | no                  | Port (default `3000`)                                                                                                                                                                              |
+| `HTTP_TRUST_PROXY`            | no                  | Which proxies' `X-Forwarded-For` to trust for the client IP: `loopback` (default), a hop count, or comma-separated IPs/CIDRs                                                                       |
+| `HTTP_RATE_LIMIT_PER_TOKEN`   | no                  | Requests per minute per user (default `120`)                                                                                                                                                       |
+| `HTTP_NOT_FOUND_LIMIT_PER_IP` | no                  | Unknown-token requests per minute per client IP before that IP gets 429 for the rest of the minute (default `20`)                                                                                  |
+| `PORTAL_UI_DIR`               | no                  | Directory of the built portal UI (must contain `index.html`). Unset: no UI is served.                                                                                                              |
+
+Rate limits are per process. Every problem is reported in one message, and no value is ever echoed.
+
+### Running it
+
+```sh
+npm run build
+npm run db:migrate                                    # with the vault DB variables
+node --env-file=/etc/xbit-mcp/http.env dist/http/main.js   # or: npm run start:http, with the env set
+```
+
+- **Startup:** it prints one JSON line, `{"event":"listening","host":…,"port":…}`. With a pending migration it exits 1 and tells you to run `db:migrate`.
+- **Shutdown:** on `SIGTERM` or `SIGINT` it stops accepting connections, waits up to 10 s for in-flight requests, closes the database pool and exits 0.
+
+Connect a client to a user's URL:
+
+```sh
+claude mcp add --transport http xbit https://mcp.example.org/mcp/<token>
+```
+
+### Health and logs
+
+- `GET /healthz`: `200 {"status":"ok"}` while the process is up (liveness).
+- `GET /readyz`: `200 {"status":"ready"}` when MySQL answers within 2 s, otherwise `503 {"status":"unavailable"}` (readiness). Neither calls DCM.
+- Both accept any `Host`, so orchestrator probes work.
+- **Request log:** one JSON line per request on stdout, with `time`, `level`, `method`, `route` (a template like `/mcp/:token`, never the real path), `status`, `durationMs` and `clientIp`. Requests whose token resolved also log `dcmUserId`, the JSON-RPC method and the tool name.
+- **Never logged:** tokens, keys, tool arguments, headers, bodies and query strings.
+
+### Behind a reverse proxy
+
+Run a TLS-terminating proxy in front, on the same host. It must:
+
+- terminate TLS and forward to `HTTP_HOST:HTTP_PORT`;
+- **pass the original `Host` header** (with any port), which the server checks against `PUBLIC_BASE_URL`, and set `X-Forwarded-For`;
+- not buffer or cache responses;
+- **keep tokens out of its logs.** Proxies log the request URI by default, which here contains the user's credential.
+
+Tested examples: [`docs/proxy/Caddyfile.example`](docs/proxy/Caddyfile.example) and [`docs/proxy/nginx.conf.example`](docs/proxy/nginx.conf.example).
+
+- **Caddy:** filters both its access log and its own log, which records the URI on upstream errors.
+- **nginx:** uses a redacted access-log format. Its error log prints the raw request line on upstream errors and can't be reformatted, so the example logs only `crit` for that server, and you lose nginx's upstream-error lines.
+
+To check both examples end to end (Docker, TLS, upstream up and down), run:
+
+```sh
+bash docs/proxy/verify.sh
+```
+
 ## Development
 
 ```sh
-npm run dev          # run from source with tsx (needs the env vars)
-npm test             # vitest
+npm run dev          # stdio, from source with tsx (needs the env vars)
+npm run dev:http     # HTTP mode, from source (needs the HTTP-mode env vars and MySQL)
+npm test             # vitest (no Docker)
+npm run test:integration   # MySQL 8.4 in Docker
 npm test -- --coverage
 npm run typecheck
 npm run format
@@ -251,6 +326,8 @@ src/
   dcm-client.ts    read-only HTTP client (GET only)
   server.ts        createServer(): registers every tool module
   tools/           shared helpers and one module per domain
+  http/            HTTP mode: app, guards, rate limits, request log, health, entrypoint
+  vault/           encrypted key vault (MySQL), migrations and maintenance commands
 tests/             unit + in-memory MCP integration tests
 tests/fixtures/    the 50 DCM GET operations (from SPEC.md Appendix A)
 ```
