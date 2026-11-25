@@ -57,6 +57,7 @@ security headers → Host / Origin check (403) → method check (405)
 → res.on("close"): transport.close(), server.close()
 ```
 
+- After resolve, the SDK transport itself answers **406** (JSON-RPC `-32000`, a fixed SDK message) when `Accept` doesn't include both `application/json` and `text/event-stream`, as the MCP Streamable HTTP spec requires. Real clients always send both. An unknown token still gets H3's 404 first, so the 406 reveals nothing about tokens. _(Found in Task 2.)_
 - The per-token limiter is keyed by `dcmUserId`, not by the token, so the token is never held in a long-lived map.
 - `req.params.token` is read once by the route handler and goes only to `vault.resolve`. No other middleware reads it.
 - The JSON-RPC errors that this module returns itself (403, 404, 405, 413, 415, 429, 500, 503) all use `"id": null` and fixed messages from one table in `src/http/errors.ts`.

@@ -1,0 +1,112 @@
+import { randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createHttpApp, type HttpAppDeps } from "../../src/http/app.js";
+import { parseMasterKeyRing } from "../../src/vault/crypto.js";
+import { createKeyVault, type KeyVault } from "../../src/vault/index.js";
+import { MemoryVaultStore } from "../vault/memory-store.js";
+
+export const DCM_BASE_URL = "https://dcm.example.org";
+export const PUBLIC_BASE_URL = "https://mcp.example.org";
+
+export interface DcmRequest {
+  method: string;
+  path: string;
+  apiKey: string | null;
+}
+
+/** Answers a DCM request; return undefined to fall back to `{}`. */
+export type DcmResponder = (request: DcmRequest) => Response | undefined;
+
+export function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/** A DCM fetch stand-in that records the method, path and api-key header. */
+export function createDcmStub(responder: DcmResponder = () => undefined) {
+  const requests: DcmRequest[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request: DcmRequest = {
+      method: init?.method ?? "GET",
+      path: new URL(String(input)).pathname,
+      apiKey: new Headers(init?.headers).get("api-key"),
+    };
+    requests.push(request);
+    return responder(request) ?? jsonResponse({});
+  };
+  return { fetch, requests };
+}
+
+export function createMemoryVault(now?: () => Date): KeyVault {
+  return createKeyVault({
+    store: new MemoryVaultStore(),
+    masterKeys: parseMasterKeyRing(`1:${randomBytes(32).toString("base64")}`),
+    inactivityDays: 180,
+    ...(now && { now }),
+  });
+}
+
+/** Registers a key and returns its token. */
+export async function register(
+  vault: KeyVault,
+  dcmUserId: number,
+  apiKey: string,
+): Promise<string> {
+  const result = await vault.upsertKey(dcmUserId, apiKey);
+  if (result.status !== "created") throw new Error("expected a new entry");
+  return result.token;
+}
+
+export interface StartAppOptions extends Partial<HttpAppDeps> {
+  dcmResponder?: DcmResponder;
+}
+
+/** createHttpApp on an ephemeral port, with an in-memory vault and stub DCM. */
+export async function startApp(options: StartAppOptions = {}) {
+  const { dcmResponder, ...overrides } = options;
+  const vault = createMemoryVault();
+  const dcm = createDcmStub(dcmResponder);
+  const app = createHttpApp({
+    vault,
+    dcm: { baseUrl: DCM_BASE_URL, timeoutMs: 1000, fetch: dcm.fetch },
+    config: { publicBaseUrl: PUBLIC_BASE_URL },
+    ...overrides,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const { port } = server.address() as AddressInfo;
+  const url = `http://127.0.0.1:${port}`;
+
+  return {
+    url,
+    vault,
+    dcmRequests: dcm.requests,
+    async close() {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/** A real MCP client connected to <url>/mcp/<token>. */
+export async function connectClient(url: string, token: string) {
+  const client = new Client({ name: "http-test-client", version: "0.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${url}/mcp/${token}`)),
+  );
+
+  async function call(name: string, args: Record<string, unknown> = {}) {
+    const result = await client.callTool({ name, arguments: args });
+    const content = result.content as Array<{ type: string; text: string }>;
+    return {
+      isError: result.isError === true,
+      text: content.map((c) => c.text).join("\n"),
+    };
+  }
+
+  return { client, call, close: () => client.close() };
+}

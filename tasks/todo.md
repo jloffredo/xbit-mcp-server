@@ -24,7 +24,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Depends on: none
   - Done 2026-11-25. `DcmHttpError` takes the hint as an optional third constructor argument and only receives it for a 401. `loadConfig` and `loadDcmServerConfig` share one zod schema (`EnvSchema = ServerEnvSchema.extend({ DCM_API_KEY })`) and one parser, so their messages can't drift; a test checks they're identical. The only edit to an existing v1 test is the shared `errorOf` helper's fallback text.
 
-- [ ] **Task 2: Thin slice: stateless MCP over `POST /mcp/:token`** (M)
+- [x] **Task 2: Thin slice: stateless MCP over `POST /mcp/:token`** (M)
   - Description:
     - `npm install express` and `npm install -D @types/express`.
     - `src/http/app.ts`: `createHttpApp(deps)`. For now it has `express.json({ limit: "256kb" })` and `POST /mcp/:token` → `mcpRoute`.
@@ -46,12 +46,18 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/mcp.test.ts`, then the standard verify
   - Files: `package.json`, `src/http/app.ts`, `src/http/mcp-route.ts`, `tests/http/helpers.ts`, `tests/http/mcp.test.ts`
   - Depends on: 1
+  - Done 2026-11-25.
+    - Per-request `McpServer` + 25 tool registrations + stateless transport: **median 3.42 ms, p95 5.39 ms** for an in-process `tools/list` round trip (100 runs after 20 warm-up). That's well under the 20 ms threshold, so nothing needs optimizing.
+    - `src/http/config.ts` holds only the `HttpConfig` type for now (`publicBaseUrl`). Task 7 adds the loader and the remaining fields.
+    - The stub DCM fetch is a new `createDcmStub` in `tests/http/helpers.ts`, because the v1 stub doesn't record the `api-key` header.
+    - Mutation checks, both caught: a shared key in place of `entry.apiKey` (H1, H2, H4, H5 fail), and dropping the `res.on("close")` teardown (lifecycle test fails).
+    - Not yet mapped: a 404 has an empty body, and thrown errors go to Express's default handler. Task 3 replaces both.
 
 ### Checkpoint A
 
-- [ ] `npm run typecheck && npm test` green
-- [ ] Stateless transport behaves as the spec assumes. If not, update the spec before Task 3 and note it here.
-- [ ] Commit
+- [x] `npm run typecheck && npm test` green (407 tests)
+- [x] Stateless transport behaves as the spec assumes, with one addition now in the spec: after resolve, the SDK answers 406 unless `Accept` includes both `application/json` and `text/event-stream` (MCP spec requirement; real clients send both).
+- [x] Commit
 
 ---
 
