@@ -331,7 +331,8 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 ### Checkpoint: Complete
 
 - [x] Success Criteria 1–4 and 6 in `SPEC-http-transport.md` verified (2026-11-25)
-- [ ] Success Criterion 5 (manual smoke): ask the user for that day's DCM sandbox key. Seed it with a throwaway script outside the repo, then use MCP Inspector and Claude Code `--transport http` with `xbit_whoami` and `xbit_list_cases`. Revoke and confirm 404.
+- [x] Success Criterion 5, Claude Code part (2026-11-25), on the compose stack through Caddy with verified TLS. A throwaway script in the scratchpad looked up the key's user through DCM `/api/v1/me` (user 238) and seeded the vault. Headless `claude -p` with an `http` MCP config then called `xbit_whoami` and `xbit_list_cases` and got real sandbox data. After `revoke`, the same URL returned 404. Neither the token nor the key appears in any container log, and Caddy logged `/mcp/[redacted]`.
+- [ ] Success Criterion 5, MCP Inspector part: the user runs it (interactive)
 - [x] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green (536 unit, `src/http` 99.23% lines; 116 integration; Prettier clean)
 - [ ] Reviewed and approved
 - [ ] Next: write the `portal-api` spec
