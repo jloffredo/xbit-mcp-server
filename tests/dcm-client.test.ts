@@ -101,6 +101,28 @@ describe("DcmClient.get", () => {
     },
   );
 
+  it("attaches the configured unauthorizedMessage to a 401 only", async () => {
+    const hint = "Register your current key at https://mcp.example.org.";
+    const client = (status: number) =>
+      new DcmClient({
+        baseUrl: "https://dcm.example.org",
+        apiKey: SECRET,
+        timeoutMs: 1000,
+        unauthorizedMessage: hint,
+        fetch: vi.fn(async () => jsonResponse({}, status)),
+      });
+    const e401 = await rejection(client(401).get("/api/v1/me"));
+    expect((e401 as DcmHttpError).unauthorizedMessage).toBe(hint);
+    const e403 = await rejection(client(403).get("/api/v1/me"));
+    expect((e403 as DcmHttpError).unauthorizedMessage).toBeUndefined();
+  });
+
+  it("leaves unauthorizedMessage unset when not configured", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({}, 401));
+    const err = await rejection(makeClient(fetchMock).get("/api/v1/me"));
+    expect((err as DcmHttpError).unauthorizedMessage).toBeUndefined();
+  });
+
   it("throws DcmNetworkError when fetch fails", async () => {
     const fetchMock = vi.fn(async () => {
       throw new TypeError(`fetch failed for key ${SECRET}`);

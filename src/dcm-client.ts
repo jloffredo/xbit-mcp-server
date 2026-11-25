@@ -5,6 +5,11 @@ export interface DcmClientOptions {
   baseUrl: string;
   apiKey: string;
   timeoutMs: number;
+  /**
+   * Tool-result text for a 401, carried on the DcmHttpError. HTTP mode sets it
+   * to point users at the portal; stdio leaves it unset (v1 message).
+   */
+  unauthorizedMessage?: string | undefined;
   fetch?: typeof fetch;
 }
 
@@ -15,6 +20,8 @@ export class DcmHttpError extends Error {
   constructor(
     readonly status: number,
     readonly path: string,
+    /** Set only on a 401, when the client was configured with one. */
+    readonly unauthorizedMessage?: string,
   ) {
     super(`DCM returned HTTP ${status} for GET ${path}`);
   }
@@ -44,12 +51,14 @@ export class DcmClient {
   readonly #baseUrl: string;
   readonly #apiKey: string;
   readonly #timeoutMs: number;
+  readonly #unauthorizedMessage: string | undefined;
   readonly #fetch: typeof fetch;
 
   constructor(options: DcmClientOptions) {
     this.#baseUrl = options.baseUrl;
     this.#apiKey = options.apiKey;
     this.#timeoutMs = options.timeoutMs;
+    this.#unauthorizedMessage = options.unauthorizedMessage;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
 
@@ -69,7 +78,11 @@ export class DcmClient {
     }
 
     if (!response.ok) {
-      throw new DcmHttpError(response.status, path);
+      throw new DcmHttpError(
+        response.status,
+        path,
+        response.status === 401 ? this.#unauthorizedMessage : undefined,
+      );
     }
     return parseBody(await response.text());
   }

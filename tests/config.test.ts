@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "../src/config.js";
+import { ConfigError, loadConfig, loadDcmServerConfig } from "../src/config.js";
 
 const SECRET = "super-secret-key-123";
 const valid = {
@@ -14,7 +14,7 @@ function errorOf(fn: () => unknown): ConfigError {
     if (err instanceof ConfigError) return err;
     throw err;
   }
-  throw new Error("expected loadConfig to throw");
+  throw new Error("expected a ConfigError");
 }
 
 describe("loadConfig", () => {
@@ -62,6 +62,52 @@ describe("loadConfig", () => {
   it("never includes the API key value in error messages", () => {
     const err = errorOf(() =>
       loadConfig({ ...valid, DCM_BASE_URL: SECRET, DCM_TIMEOUT_MS: SECRET }),
+    );
+    expect(err.message).not.toContain(SECRET);
+  });
+});
+
+describe("loadDcmServerConfig", () => {
+  const server = { DCM_BASE_URL: "https://dcm.example.org/" };
+
+  it("needs no API key and applies the default timeout", () => {
+    expect(loadDcmServerConfig(server)).toEqual({
+      baseUrl: "https://dcm.example.org",
+      timeoutMs: 30000,
+    });
+  });
+
+  it("parses DCM_TIMEOUT_MS", () => {
+    expect(
+      loadDcmServerConfig({ ...server, DCM_TIMEOUT_MS: "5000" }).timeoutMs,
+    ).toBe(5000);
+  });
+
+  it("does not return an API key even when one is set", () => {
+    expect(loadDcmServerConfig({ ...server, DCM_API_KEY: SECRET })).toEqual({
+      baseUrl: "https://dcm.example.org",
+      timeoutMs: 30000,
+    });
+  });
+
+  it.each([
+    ["DCM_BASE_URL", undefined],
+    ["DCM_BASE_URL", "ftp://dcm.example.org"],
+    ["DCM_TIMEOUT_MS", "0"],
+    ["DCM_TIMEOUT_MS", "abc"],
+  ])(
+    "rejects invalid %s=%j with the same message as loadConfig",
+    (name, value) => {
+      const env = { ...server, [name]: value };
+      const err = errorOf(() => loadDcmServerConfig(env));
+      const v1 = errorOf(() => loadConfig({ ...env, DCM_API_KEY: "k" }));
+      expect(err.message).toBe(v1.message);
+    },
+  );
+
+  it("never echoes env values", () => {
+    const err = errorOf(() =>
+      loadDcmServerConfig({ DCM_BASE_URL: SECRET, DCM_TIMEOUT_MS: SECRET }),
     );
     expect(err.message).not.toContain(SECRET);
   });

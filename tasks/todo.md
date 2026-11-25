@@ -10,7 +10,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 
 ## Phase 1: Risk first
 
-- [ ] **Task 1: `DcmClient` 401 hint and `loadDcmServerConfig`** (S)
+- [x] **Task 1: `DcmClient` 401 hint and `loadDcmServerConfig`** (S)
   - Description:
     - `DcmClientOptions.unauthorizedMessage?: string`. On a 401, `DcmHttpError` carries it, as a readonly field.
     - `describeError` in `src/tools/shared.ts` uses it for status 401 when it's present. A per-tool `overrides[401]` still wins.
@@ -22,6 +22,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/dcm-client.test.ts tests/shared.test.ts tests/config.test.ts`
   - Files: `src/dcm-client.ts`, `src/tools/shared.ts`, `src/config.ts`, `tests/dcm-client.test.ts`, `tests/config.test.ts`
   - Depends on: none
+  - Done 2026-11-25. `DcmHttpError` takes the hint as an optional third constructor argument and only receives it for a 401. `loadConfig` and `loadDcmServerConfig` share one zod schema (`EnvSchema = ServerEnvSchema.extend({ DCM_API_KEY })`) and one parser, so their messages can't drift; a test checks they're identical. The only edit to an existing v1 test is the shared `errorOf` helper's fallback text.
 
 - [ ] **Task 2: Thin slice: stateless MCP over `POST /mcp/:token`** (M)
   - Description:

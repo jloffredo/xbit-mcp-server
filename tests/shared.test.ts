@@ -62,6 +62,23 @@ describe("toResult", () => {
     expect(textOf(result)).toBe(message);
   });
 
+  it("uses the error's unauthorizedMessage for a 401 when present", async () => {
+    const hint = "DCM rejected your stored API key (401). Register again.";
+    const result = await toResult(
+      fail(new DcmHttpError(401, "/api/v1/me", hint)),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(hint);
+  });
+
+  it("lets a per-tool 401 override win over unauthorizedMessage", async () => {
+    const result = await toResult(
+      fail(new DcmHttpError(401, "/api/v1/me", "from client")),
+      { overrides: { 401: "from tool" } },
+    );
+    expect(textOf(result)).toBe("from tool");
+  });
+
   it("names the entity and reference on 404", async () => {
     const result = await toResult(
       fail(new DcmHttpError(404, "/api/v1/evidence/5")),

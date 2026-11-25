@@ -111,7 +111,10 @@ function describeError(err: unknown, ctx: ResultContext): string {
     if (override) return override;
     switch (err.status) {
       case 401:
-        return "DCM rejected the API key (401). Check DCM_API_KEY.";
+        return (
+          err.unauthorizedMessage ??
+          "DCM rejected the API key (401). Check DCM_API_KEY."
+        );
       case 403:
         return "Your DCM user lacks permission for this record (403).";
       case 404:
