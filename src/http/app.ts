@@ -4,16 +4,19 @@ import type { KeyVault } from "../vault/index.js";
 import type { HttpConfig } from "./config.js";
 import { errorHandler, methodNotAllowed, notFound } from "./errors.js";
 import { hostAndOrigin, requireJson, securityHeaders } from "./guards.js";
+import { healthz, readyz } from "./health.js";
 import { mcpRoute, notFoundGate } from "./mcp-route.js";
 import { createFixedWindowLimiter } from "./rate-limit.js";
 import { requestLog } from "./request-log.js";
 
 export interface HttpAppDeps {
-  vault: Pick<KeyVault, "resolve">;
+  vault: Pick<KeyVault, "resolve" | "ping">;
   dcm: { baseUrl: string; timeoutMs: number; fetch?: typeof fetch };
   config: HttpConfig;
   /** Where log lines go (one JSON object per line). Default: stdout. */
   log?: (line: string) => void;
+  /** How long /readyz waits for vault.ping(). Default: 2000 ms. */
+  readyTimeoutMs?: number;
   /** Clock for rate-limit windows, in ms. Default: Date.now. */
   now?: () => number;
   /** Test seam for the per-request McpServer lifecycle. */
@@ -45,6 +48,10 @@ export function createHttpApp(deps: HttpAppDeps): Express {
   // first, and nothing before the vault lookup reads the token.
   app.use(requestLog(log));
   app.use(securityHeaders);
+  // Health endpoints come before the Host guard so probes that send
+  // `Host: <ip>` work (decided at Checkpoint B). They read no token.
+  app.get("/healthz", healthz);
+  app.get("/readyz", readyz(deps.vault, deps.readyTimeoutMs ?? 2000));
   app.use(hostAndOrigin(deps.config.publicBaseUrl));
 
   app

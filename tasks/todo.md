@@ -191,7 +191,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - Contract case on both stores: no row or audit change. `npm test` has 502 tests and `npm run test:integration` has 113, all green.
     - `SPEC-key-vault.md`: `ping` is in the Public API and recorded as acceptance A13, and `http-transport` is listed as its consumer.
 
-- [ ] **Task 9: `/healthz` and `/readyz`** (S)
+- [x] **Task 9: `/healthz` and `/readyz`** (S)
   - Description:
     - `GET /healthz` → 200 `{"status":"ok"}`.
     - `GET /readyz` → `vault.ping()` raced against a 2 s timeout → 200 `{"status":"ready"}`, or 503 `{"status":"unavailable"}`.
@@ -201,6 +201,10 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/health.test.ts`
   - Files: `src/http/app.ts`, `src/http/health.ts`, `tests/http/health.test.ts`
   - Depends on: 4, 8
+  - Done 2026-11-25.
+    - The routes are mounted after `requestLog` and `securityHeaders` and before `hostAndOrigin`, so H12's headers apply, any Host works, and `/mcp` still gets 403 for a wrong Host.
+    - The 2 s timeout is `HttpAppDeps.readyTimeoutMs`, injected rather than faked with fake timers, because those deadlock real sockets. One test checks the default actually waits about 2 s.
+    - Tests and code were written together. Mutation check: moving the health routes behind the Host guard makes 7 of the 9 tests fail.
 
 - [ ] **Task 10: `/api` mount and static portal UI** (S)
   - Description:
