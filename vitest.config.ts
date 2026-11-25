@@ -15,7 +15,11 @@ export default defineConfig({
       // Entrypoints. The vault commands run as child processes in
       // tests/integration/commands.test.ts and migrations.test.ts, where v8
       // coverage can't see them.
-      exclude: ["src/index.ts", "src/vault/{migrate,rekey,purge-inactive}.ts"],
+      exclude: [
+        "src/index.ts",
+        "src/http/main.ts",
+        "src/vault/{migrate,rekey,purge-inactive}.ts",
+      ],
       // SPEC.md and SPEC-key-vault.md "Testing Strategy": >= 90% lines.
       thresholds: {
         "src/dcm-client.ts": { lines: 90 },

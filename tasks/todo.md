@@ -221,7 +221,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - Even if the UI build contains files under `mcp/` or `api/`, they're never served (fixture plus mutation check: removing the reserved-path check makes the test fail).
     - **For portal-ui:** HTML gets no Content-Security-Policy yet. The portal-ui spec should define one, along with whether hashed assets may be cached (they're `no-store` for now).
 
-- [ ] **Task 11: `main.ts`, scripts, graceful shutdown, MySQL integration** (M)
+- [x] **Task 11: `main.ts`, scripts, graceful shutdown, MySQL integration** (M)
   - Description:
     - `src/http/main.ts`: `loadHttpConfig` → `createMysqlVaultStore` (schema check) → `createKeyVault` → `createHttpApp` → `listen(HTTP_PORT, HTTP_HOST)`.
     - Log one startup line: host, port, and no URLs or secrets.
@@ -241,12 +241,23 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm run build && npm run test:integration`, then the standard verify
   - Files: `src/http/main.ts`, `package.json`, `tests/http/shutdown.test.ts`, `tests/integration/http.mysql.test.ts`, `vitest.config.ts` (exclude `main.ts` from coverage)
   - Depends on: 5, 6, 7, 9, 10
+  - Done 2026-11-25. Differs from the plan:
+    - **Lifecycle split out:** the lifecycle lives in a new `src/http/serve.ts` (`serve()` → `{ server, port, stop() }`). `tests/http/shutdown.test.ts` covers it in `npm test` with the in-memory vault: an in-flight call finishes, new connections are refused, the vault closes once, the 10 s timeout destroys what's left, `stop()` is idempotent, and `EADDRINUSE` rejects. `main.ts` is just config → store → vault → app → `serve` → signal handlers, and it's excluded from coverage.
+    - **Integration test runs the source:** `tests/integration/http.mysql.test.ts` runs `src/http/main.ts` through `tsx`, like the existing vault command tests, rather than `dist/`, so it can never test a stale build. `node dist/http/main.js` was checked by hand: invalid config prints all five problems and exits 1.
+    - **Integration results:**
+      - Through the real URL: 25 tools, the user's key reaches a stub DCM HTTP server, key replacement is followed, and revoke gives 404.
+      - `/readyz` is 200, then 503 while `docker compose pause mysql`, then 200 again after unpause.
+      - SIGTERM exits 0 and logs `stopped`.
+      - Neither the token, the keys nor the master key appear in the process output.
+      - A pending migration exits 1 with the `db:migrate` message, and invalid config exits 1 naming all six variables.
+    - Success Criterion 4: `tests/http/stdio-unchanged.test.ts` starts `src/index.ts` with only `DCM_BASE_URL` and `DCM_API_KEY`.
+    - Startup failures print `ConfigError`/`VaultSchemaError` messages, or a fixed message with the error name and a well-formed code (for example `EADDRINUSE`), and nothing else.
 
 ### Checkpoint C
 
-- [ ] `npm run typecheck && npm test && npm run test:integration && npm run build` green
-- [ ] `npm run start:http` against the compose MySQL serves a seeded user from MCP Inspector
-- [ ] Commit
+- [x] `npm run typecheck && npm test && npm run test:integration && npm run build` green (528 unit, 116 integration)
+- [ ] `npm run start:http` against the compose MySQL serves a seeded user from MCP Inspector. **Deferred to the manual smoke** (Checkpoint: Complete), since MCP Inspector is interactive. The same path is covered automatically: a real SDK client against the real process and MySQL in `http.mysql.test.ts`.
+- [x] Commit
 
 ---
 

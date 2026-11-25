@@ -16,7 +16,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "start:http": "node dist/http/main.js",
     "dev": "tsx src/index.ts",
+    "dev:http": "tsx src/http/main.ts",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:migrate": "node dist/vault/migrate.js",
