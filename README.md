@@ -305,6 +305,40 @@ To check both examples end to end (Docker, TLS, upstream up and down), run:
 bash docs/proxy/verify.sh
 ```
 
+## Running the stack with Docker Compose
+
+[`deploy/compose.yaml`](deploy/compose.yaml) runs all of HTTP mode on one host:
+
+| Service          | What it does                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `certs`          | Once: creates a private CA and a TLS certificate for MySQL (name `mysql`), so the app keeps `VAULT_DB_TLS=required` and verifies it |
+| `mysql`          | MySQL 8.4, TLS required, not published. On first start it creates `vault_migrate` (schema only) and `vault_app` (rows only)         |
+| `migrate`        | Runs `db:migrate` as `vault_migrate`, then exits. The app starts only if it succeeds                                                |
+| `app`            | The HTTP server as `vault_app`, non-root, not published. Healthy when `/readyz` is 200                                              |
+| `caddy`          | TLS and the token-redacting logs, published on `HTTPS_BIND:HTTPS_PORT` (default `127.0.0.1:8443`)                                   |
+| `purge`, `rekey` | On demand only (profile `ops`)                                                                                                      |
+
+```sh
+cp deploy/env.example deploy/.env && chmod 600 deploy/.env   # fill it in: see the comments in the file
+docker compose -f deploy/compose.yaml up -d --build --wait
+curl --cacert <(docker compose -f deploy/compose.yaml exec caddy cat /data/caddy/pki/authorities/local/root.crt) https://localhost:8443/readyz
+```
+
+- **Local use (`PUBLIC_HOST=localhost`):** Caddy's internal CA issues the certificate. To let Node-based clients such as Claude Code trust it, copy the root out once:
+  ```sh
+  docker compose -f deploy/compose.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt ~/.config/xbit-mcp/caddy-root.crt
+  NODE_EXTRA_CA_CERTS=~/.config/xbit-mcp/caddy-root.crt claude
+  ```
+- **A real domain:** set `PUBLIC_HOST`, `HTTPS_PORT=443` and `HTTPS_BIND=0.0.0.0`, and point DNS at the host. Caddy gets a Let's Encrypt certificate. Publish port 80 as well if you need the HTTP challenge.
+- **DB users and passwords** are created only when the `mysql-data` volume is first initialized. Changing a password in `deploy/.env` later has no effect. Use hex passwords (`openssl rand -hex 24`), because they go into `mysql://` URLs.
+- **Daily purge**, from the host's cron:
+  ```cron
+  15 3 * * * cd /opt/xbit-mcp-server && docker compose -f deploy/compose.yaml run --rm purge
+  ```
+- **Master key rotation:** follow [Rotating the master key](#rotating-the-master-key), using `docker compose -f deploy/compose.yaml up -d app` to restart and `docker compose -f deploy/compose.yaml run --rm rekey` to re-encrypt.
+- **Shutdown:** `docker compose -f deploy/compose.yaml stop` sends SIGTERM, and the app drains for up to 10 s (the grace period is 15 s).
+- **Back up the `mysql-data` volume and the master key.** Neither is useful without the other.
+
 ## Development
 
 ```sh

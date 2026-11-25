@@ -1,0 +1,134 @@
+# The whole HTTP-mode stack: MySQL (TLS required) → migrations → xbit-mcp-server → Caddy (TLS).
+#
+#   cp deploy/env.example deploy/.env && chmod 600 deploy/.env   # then fill it in
+#   docker compose -f deploy/compose.yaml up -d --build
+#
+# Only Caddy publishes a port. The app and MySQL are reachable only from the stack's own network.
+# Maintenance: docker compose -f deploy/compose.yaml run --rm purge   (or: rekey)
+# See README "Running the stack with Docker Compose".
+
+name: xbit-mcp
+
+x-app: &app
+  build:
+    context: ..
+  image: xbit-mcp-server:local
+  restart: "no"
+  volumes:
+    - mysql-certs:/certs:ro
+
+services:
+  certs:
+    # mysql:8.4 already ships openssl, so this needs no network and no extra image.
+    image: mysql:8.4
+    entrypoint: ["/bin/sh", "/make-certs.sh"]
+    volumes:
+      - ./certs/make-certs.sh:/make-certs.sh:ro
+      - mysql-certs:/certs
+    restart: "no"
+    network_mode: none
+
+  mysql:
+    image: mysql:8.4
+    command:
+      - --ssl-ca=/certs/ca.pem
+      - --ssl-cert=/certs/server-cert.pem
+      - --ssl-key=/certs/server-key.pem
+      - --require-secure-transport=ON
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in deploy/.env}
+      MYSQL_DATABASE: xbit_vault
+      VAULT_MIGRATE_DB_PASSWORD: ${VAULT_MIGRATE_DB_PASSWORD:?set VAULT_MIGRATE_DB_PASSWORD in deploy/.env}
+      VAULT_APP_DB_PASSWORD: ${VAULT_APP_DB_PASSWORD:?set VAULT_APP_DB_PASSWORD in deploy/.env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - mysql-certs:/certs:ro
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/vault/migrate.js"]
+    environment:
+      VAULT_DB_URL: mysql://vault_migrate:${VAULT_MIGRATE_DB_PASSWORD}@mysql:3306/xbit_vault
+      VAULT_DB_TLS_CA: /certs/ca.pem
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    environment:
+      PUBLIC_BASE_URL: https://${PUBLIC_HOST:-localhost}:${HTTPS_PORT:-8443}
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: "3000"
+      # Caddy reaches the app from a private Docker address.
+      HTTP_TRUST_PROXY: uniquelocal
+      DCM_BASE_URL: ${DCM_BASE_URL:?set DCM_BASE_URL in deploy/.env}
+      DCM_TIMEOUT_MS: ${DCM_TIMEOUT_MS:-30000}
+      VAULT_DB_URL: mysql://vault_app:${VAULT_APP_DB_PASSWORD}@mysql:3306/xbit_vault
+      VAULT_DB_TLS_CA: /certs/ca.pem
+      VAULT_MASTER_KEYS: ${VAULT_MASTER_KEYS:?set VAULT_MASTER_KEYS in deploy/.env}
+      VAULT_INACTIVITY_DAYS: ${VAULT_INACTIVITY_DAYS:-180}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      HTTPS_PORT: ${HTTPS_PORT:-8443}
+    ports:
+      - "${HTTPS_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # On demand: docker compose -f deploy/compose.yaml run --rm purge
+  # (daily, from cron on the host; see README).
+  purge:
+    <<: *app
+    profiles: [ops]
+    command: ["node", "dist/vault/purge-inactive.js"]
+    environment:
+      VAULT_DB_URL: mysql://vault_app:${VAULT_APP_DB_PASSWORD}@mysql:3306/xbit_vault
+      VAULT_DB_TLS_CA: /certs/ca.pem
+      VAULT_INACTIVITY_DAYS: ${VAULT_INACTIVITY_DAYS:-180}
+
+  # On demand after putting a new key first in VAULT_MASTER_KEYS (README "Rotating the master key").
+  rekey:
+    <<: *app
+    profiles: [ops]
+    command: ["node", "dist/vault/rekey.js"]
+    environment:
+      VAULT_DB_URL: mysql://vault_app:${VAULT_APP_DB_PASSWORD}@mysql:3306/xbit_vault
+      VAULT_DB_TLS_CA: /certs/ca.pem
+      VAULT_MASTER_KEYS: ${VAULT_MASTER_KEYS:?set VAULT_MASTER_KEYS in deploy/.env}
+
+volumes:
+  mysql-data:
+  mysql-certs:
+  caddy-data:
+  caddy-config:

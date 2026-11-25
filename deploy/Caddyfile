@@ -1,0 +1,28 @@
+# Caddy for deploy/compose.yaml. Same redaction as docs/proxy/Caddyfile.example
+# (checked by docs/proxy/verify.sh); only the site address and upstream differ.
+#
+# PUBLIC_HOST=localhost → Caddy's internal CA issues the certificate (local use).
+# A real domain → automatic HTTPS from Let's Encrypt (needs ports 80/443).
+
+{
+	# reverse_proxy logs the request URI here on upstream errors.
+	log default {
+		output stderr
+		format filter {
+			request>uri regexp xbv1_[A-Za-z0-9_-]+ [redacted]
+		}
+	}
+}
+
+{$PUBLIC_HOST}:{$HTTPS_PORT} {
+	log {
+		output stdout
+		format filter {
+			request>uri regexp xbv1_[A-Za-z0-9_-]+ [redacted]
+		}
+	}
+
+	reverse_proxy app:3000 {
+		flush_interval -1
+	}
+}

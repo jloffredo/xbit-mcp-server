@@ -303,6 +303,31 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - The spec's "Proxy requirements" and "Project Structure" sections now describe what was built.
     - `CAPABILITIES.md`: http-transport is marked "built; manual smoke pending". It becomes "done" after the smoke test below.
 
+## Added after Phase 4 (user request, 2026-11-25)
+
+- [x] **Task 14: Docker Compose for the whole stack** (M)
+  - Description: `Dockerfile`, `.dockerignore`, and in `deploy/`: `compose.yaml` (certs → mysql → migrate → app → caddy, plus `purge`/`rekey` under profile `ops`), `Caddyfile`, `mysql/init/01-users.sh`, `certs/make-certs.sh`, and `env.example`. Plus a README section.
+  - Acceptance:
+    - `up --wait` from empty volumes reaches healthy, with MySQL TLS verified and least-privilege DB users.
+    - Through Caddy: an MCP client lists 25 tools, and a revoked token gets 404.
+    - No token appears in any container log.
+    - `stop` gives exit 0.
+  - Verify: run under a throwaway project (`-p xbit-mcp-verify`, generated secrets in the scratchpad), then `down -v`.
+  - Done 2026-11-25. Results:
+    - `certs` exits 0. `mysql` is healthy with `require_secure_transport=ON`.
+    - `migrate` printed `Applied vault migrations: 1, 2`, running as `vault_migrate`. The app is healthy as `vault_app`, with the CA verified.
+    - Via `https://localhost:8443` (Caddy internal CA, trusted via `NODE_EXTRA_CA_CERTS`): `tools=25`. `xbit_whoami` returned the expected "Could not reach DCM" tool error, because the env pointed at the placeholder `dcm.example.org`. After `revoke` the token got 404, and `/readyz` returned 200.
+    - The token appeared in no container log (count 0). Caddy logged the URI as `/mcp/[redacted]` 6 times.
+    - `vault_app` gets `CREATE command denied`. `vault_migrate` gets `DELETE command denied`. A non-TLS login is refused (`REQUIRE SSL`).
+    - `run --rm purge` printed `purged 0 inactive entries`.
+    - `stop app`: exit 0, with `stopping` and `stopped` logged.
+    - The app logs the client IP as the Docker gateway (`172.25.0.1`), not Caddy's address, so `HTTP_TRUST_PROXY=uniquelocal` works.
+    - **Two bugs found and fixed during the run:**
+      - `certs` first used Alpine with `network_mode: none`, so `apk add openssl` failed. It now uses `mysql:8.4`, which ships openssl and needs no network.
+      - The MySQL entrypoint _sources_ non-executable init scripts, so `set -euo pipefail` in `01-users.sh` leaked into it and broke init on `MYSQL_ONETIME_PASSWORD`. The script is now executable and doesn't set shell options.
+    - `.env.*` is gitignored, so the example is named `deploy/env.example`. `deploy/.env` is ignored by the existing `.env` rule.
+    - `deploy/Caddyfile` repeats the two redaction filters from `docs/proxy/Caddyfile.example`, which `verify.sh` checks. Only the site address and upstream differ, and the compose run above checked it separately.
+
 ### Checkpoint: Complete
 
 - [x] Success Criteria 1–4 and 6 in `SPEC-http-transport.md` verified (2026-11-25)
