@@ -5,6 +5,7 @@ import { createServer as createMcpServer } from "../server.js";
 import type { KeyVault } from "../vault/index.js";
 import { notFound, sendRpcError } from "./errors.js";
 import type { FixedWindowLimiter } from "./rate-limit.js";
+import { clientIp, rpcSummary, setResolvedLogFields } from "./request-log.js";
 
 export interface McpRouteDeps {
   vault: Pick<KeyVault, "resolve">;
@@ -37,6 +38,10 @@ export function mcpRoute(
         notFound(req, res, next);
         return;
       }
+      setResolvedLogFields(res, {
+        dcmUserId: entry.dcmUserId,
+        ...rpcSummary(req.body),
+      });
       const perUser = deps.perUser.take(entry.dcmUserId);
       if (perUser.limited) {
         sendRpcError(res, 429, {
@@ -65,11 +70,6 @@ export function mcpRoute(
       next(err); // errorHandler maps it to a fixed body.
     }
   };
-}
-
-/** The client IP as Express derives it under `trust proxy`. */
-export function clientIp(req: { ip?: string | undefined }): string {
-  return req.ip ?? "unknown";
 }
 
 /**

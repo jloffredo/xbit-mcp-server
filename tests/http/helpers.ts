@@ -82,8 +82,10 @@ export async function startApp(options: StartAppOptions = {}) {
 
   const vault = createMemoryVault();
   const dcm = createDcmStub(dcmResponder);
+  const logs: string[] = [];
   const app = createHttpApp({
     vault,
+    log: (line) => logs.push(line),
     dcm: { baseUrl: DCM_BASE_URL, timeoutMs: 1000, fetch: dcm.fetch },
     config: { ...HTTP_DEFAULTS, publicBaseUrl: url, ...config },
     ...overrides,
@@ -94,6 +96,8 @@ export async function startApp(options: StartAppOptions = {}) {
     url,
     vault,
     dcmRequests: dcm.requests,
+    /** Log lines written by the app (unless a test passed its own `log`). */
+    logs,
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

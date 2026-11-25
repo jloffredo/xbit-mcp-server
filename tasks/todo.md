@@ -125,7 +125,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - Extra tests: a reissued token shares the user's count, successful requests don't count toward the 404 limit, and with `trustProxy: false` a spoofed `X-Forwarded-For` doesn't escape the IP limit.
     - Mutation check: removing `notFoundGate` makes 3 tests fail.
 
-- [ ] **Task 6: Request log** (S)
+- [x] **Task 6: Request log** (S)
   - Description:
     - `src/http/request-log.ts`: middleware that writes one JSON line per request through `deps.log` when the response finishes or closes. The fields are listed in H13.
     - Routes set `res.locals.logFields.route` explicitly. Unmatched requests use `"*"`.
@@ -135,11 +135,16 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/request-log.test.ts`
   - Files: `src/http/request-log.ts`, `src/http/mcp-route.ts`, `src/http/app.ts`, `tests/http/request-log.test.ts`
   - Depends on: 4 (can run in parallel with 5)
+  - Done 2026-11-25. Two changes from the plan:
+    - **Route templates come from classifying `req.path`** in the logger (`routeTemplate`: `/mcp/:token`, `/mcp/*`, `/api/*`, `/healthz`, `/readyz`, `*`), not from each route setting them. A 403 from the app-wide Host guard happens before any route matches, and the classifier only ever returns constant strings.
+    - **`rpcMethod` and `tool` are allowlisted:** known MCP method names, and tool names matching `^xbit_[a-z_]{1,60}$`. Anything else is logged as `"other"`. Both fields are client-controlled, and a test sends the token as the method and as the tool name.
+    - `level` is `error` for 5xx and `info` otherwise. Batches log `rpcMethod: "batch"`.
+    - `clientIp` moved to `request-log.ts` to avoid an import cycle with `mcp-route.ts`. `startApp` collects log lines in `logs` instead of writing to stdout.
 
 ### Checkpoint B
 
-- [ ] `npm run typecheck && npm test` green
-- [ ] H1–H13 and H19 each have a named passing test
+- [x] `npm run typecheck && npm test` green (458 tests)
+- [x] H1–H13 and H19 each have a named passing test
 - [ ] Commit, then review with the user before Phase 3
 
 ---

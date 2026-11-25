@@ -6,6 +6,7 @@ import { errorHandler, methodNotAllowed, notFound } from "./errors.js";
 import { hostAndOrigin, requireJson, securityHeaders } from "./guards.js";
 import { mcpRoute, notFoundGate } from "./mcp-route.js";
 import { createFixedWindowLimiter } from "./rate-limit.js";
+import { requestLog } from "./request-log.js";
 
 export interface HttpAppDeps {
   vault: Pick<KeyVault, "resolve">;
@@ -42,6 +43,7 @@ export function createHttpApp(deps: HttpAppDeps): Express {
 
   // Order matters (SPEC-http-transport.md, "Request flow"): cheap checks
   // first, and nothing before the vault lookup reads the token.
+  app.use(requestLog(log));
   app.use(securityHeaders);
   app.use(hostAndOrigin(deps.config.publicBaseUrl));
 
