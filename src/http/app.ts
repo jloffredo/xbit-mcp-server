@@ -4,7 +4,8 @@ import type { KeyVault } from "../vault/index.js";
 import type { HttpConfig } from "./config.js";
 import { errorHandler, methodNotAllowed, notFound } from "./errors.js";
 import { hostAndOrigin, requireJson, securityHeaders } from "./guards.js";
-import { mcpRoute } from "./mcp-route.js";
+import { mcpRoute, notFoundGate } from "./mcp-route.js";
+import { createFixedWindowLimiter } from "./rate-limit.js";
 
 export interface HttpAppDeps {
   vault: Pick<KeyVault, "resolve">;
@@ -12,6 +13,8 @@ export interface HttpAppDeps {
   config: HttpConfig;
   /** Where log lines go (one JSON object per line). Default: stdout. */
   log?: (line: string) => void;
+  /** Clock for rate-limit windows, in ms. Default: Date.now. */
+  now?: () => number;
   /** Test seam for the per-request McpServer lifecycle. */
   createServer?: typeof createServer;
 }
@@ -22,6 +25,20 @@ export function createHttpApp(deps: HttpAppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
   app.set("etag", false);
+  app.set("trust proxy", deps.config.trustProxy);
+
+  const windowMs = 60_000;
+  const clock = deps.now && { now: deps.now };
+  const perUser = createFixedWindowLimiter({
+    limit: deps.config.rateLimitPerToken,
+    windowMs,
+    ...clock,
+  });
+  const notFoundPerIp = createFixedWindowLimiter({
+    limit: deps.config.notFoundLimitPerIp,
+    windowMs,
+    ...clock,
+  });
 
   // Order matters (SPEC-http-transport.md, "Request flow"): cheap checks
   // first, and nothing before the vault lookup reads the token.
@@ -31,11 +48,14 @@ export function createHttpApp(deps: HttpAppDeps): Express {
   app
     .route("/mcp/:token")
     .post(
+      notFoundGate(notFoundPerIp),
       requireJson,
       express.json({ limit: "256kb" }),
       mcpRoute({
         vault: deps.vault,
         dcm: deps.dcm,
+        perUser,
+        notFoundPerIp,
         unauthorizedMessage:
           "DCM rejected your stored API key (401). " +
           `Register your current key at ${deps.config.publicBaseUrl}.`,

@@ -106,7 +106,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - A request with no `Host` header at all (HTTP/1.0) also gets 403.
     - **For Task 9:** the Host check is app-wide, so a load balancer or orchestrator probe that sends `Host: <pod-ip>` would get 403 on `/healthz` and `/readyz`. Decide there, with the user if it changes the spec, whether health endpoints sit before the Host guard.
 
-- [ ] **Task 5: Rate limits** (M)
+- [x] **Task 5: Rate limits** (M)
   - Description:
     - `src/http/rate-limit.ts`: `createFixedWindowLimiter({ limit, windowMs, maxKeys, now })` with `take(key)` and `count(key)`.
     - Per-user limiter after resolve (429 with `Retry-After` set to the seconds left in the window).
@@ -118,6 +118,12 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/rate-limit.test.ts tests/http/`
   - Files: `src/http/rate-limit.ts`, `src/http/mcp-route.ts`, `src/http/app.ts`, `tests/http/rate-limit.test.ts`, `tests/http/limits.test.ts`
   - Depends on: 4
+  - Done 2026-11-25.
+    - "Limited" means the count in the window is **over** the limit: request 121 for a user gets 429, and an IP is blocked after its 21st 404. The block check (`check`) doesn't count. Only `take` on a resolve miss does.
+    - Only tokens that reach the vault and don't resolve count toward the per-IP 404 limit. The `/mcp` and `/mcp/<token>/<more>` 404s never touch MySQL, so they aren't counted.
+    - `HttpConfig` gained `trustProxy`, `rateLimitPerToken` and `notFoundLimitPerIp`, and `HTTP_DEFAULTS` in `src/http/config.ts` holds the spec defaults for Task 7's loader to reuse.
+    - Extra tests: a reissued token shares the user's count, successful requests don't count toward the 404 limit, and with `trustProxy: false` a spoofed `X-Forwarded-For` doesn't escape the IP limit.
+    - Mutation check: removing `notFoundGate` makes 3 tests fail.
 
 - [ ] **Task 6: Request log** (S)
   - Description:

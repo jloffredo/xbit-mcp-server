@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createHttpApp, type HttpAppDeps } from "../../src/http/app.js";
+import { HTTP_DEFAULTS, type HttpConfig } from "../../src/http/config.js";
 import { parseMasterKeyRing } from "../../src/vault/crypto.js";
 import { createKeyVault, type KeyVault } from "../../src/vault/index.js";
 import { MemoryVaultStore } from "../vault/memory-store.js";
@@ -61,8 +62,9 @@ export async function register(
   return result.token;
 }
 
-export interface StartAppOptions extends Partial<HttpAppDeps> {
+export interface StartAppOptions extends Partial<Omit<HttpAppDeps, "config">> {
   dcmResponder?: DcmResponder;
+  config?: Partial<HttpConfig>;
 }
 
 /**
@@ -83,7 +85,7 @@ export async function startApp(options: StartAppOptions = {}) {
   const app = createHttpApp({
     vault,
     dcm: { baseUrl: DCM_BASE_URL, timeoutMs: 1000, fetch: dcm.fetch },
-    config: { publicBaseUrl: url, ...config },
+    config: { ...HTTP_DEFAULTS, publicBaseUrl: url, ...config },
     ...overrides,
   });
   server.on("request", app);
