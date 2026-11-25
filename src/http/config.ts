@@ -1,7 +1,15 @@
-/**
- * HTTP-mode settings, already validated. `loadHttpConfig(env)` (Task 7) builds
- * this from the environment; tests construct it directly.
- */
+import { readFileSync, statSync } from "node:fs";
+import { isIP } from "node:net";
+import { join } from "node:path";
+import { z } from "zod";
+import {
+  ConfigError,
+  loadDcmServerConfig,
+  type DcmServerConfig,
+} from "../config.js";
+import { loadVaultConfig, type VaultConfig } from "../vault/index.js";
+
+/** What createHttpApp needs, already validated. Tests construct it directly. */
 export interface HttpConfig {
   /** Public origin, e.g. "https://mcp.example.org" (no trailing slash). */
   publicBaseUrl: string;
@@ -11,6 +19,16 @@ export interface HttpConfig {
   rateLimitPerToken: number;
   /** 404s per minute per client IP before that IP is blocked (H11). */
   notFoundLimitPerIp: number;
+  /** Directory of the built portal-ui, holding index.html (H16). */
+  portalUiDir?: string;
+}
+
+/** Everything HTTP mode reads from env (SPEC-http-transport.md, "Configuration"). */
+export interface HttpModeConfig {
+  app: HttpConfig;
+  listen: { host: string; port: number };
+  dcm: DcmServerConfig;
+  vault: VaultConfig;
 }
 
 /** Defaults from the spec's Configuration table. */
@@ -19,3 +37,161 @@ export const HTTP_DEFAULTS = {
   rateLimitPerToken: 120,
   notFoundLimitPerIp: 20,
 } as const satisfies Partial<HttpConfig>;
+
+// Same rules as src/config.ts and src/vault/config.ts: zod, fixed-string
+// messages, no env value ever echoed back.
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+const TRUST_PRESETS = new Set(["loopback", "linklocal", "uniquelocal"]);
+const HOSTNAME = /^(?=.{1,253}$)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$/;
+
+function intInRange(min: number, max: number) {
+  const message = `must be an integer from ${min} to ${max}`;
+  return z
+    .string()
+    .regex(/^\d+$/, { error: message })
+    .transform(Number)
+    .refine((n) => n >= min && n <= max, { error: message });
+}
+
+type Check<T> = { ok: T } | { error: string };
+
+/** A string field validated by `check`; errors are fixed strings, never the value. */
+function custom<T>(check: (value: string) => Check<T>): z.ZodType<T, string> {
+  return z.string().transform((value, ctx) => {
+    const result = check(value);
+    if ("error" in result) {
+      ctx.addIssue({ code: "custom", message: result.error });
+      return z.NEVER;
+    }
+    return result.ok;
+  });
+}
+
+const fail = (error: string) => ({ error });
+
+const PublicBaseUrl = z.string({ error: "is required" }).pipe(
+  custom((value) => {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return fail("must be a URL like https://mcp.example.org");
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return fail("must use https://");
+    }
+    if (url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname)) {
+      return fail(
+        "must use https:// (http:// is allowed only for localhost or 127.0.0.1)",
+      );
+    }
+    if (url.username || url.password)
+      return fail("must not contain credentials");
+    if (url.pathname !== "/" || url.search || url.hash) {
+      return fail("must be an origin only, with no path, query or fragment");
+    }
+    return { ok: url.origin };
+  }),
+);
+
+const ListenHost = custom((value) =>
+  isIP(value) || HOSTNAME.test(value)
+    ? { ok: value }
+    : fail("must be an IP address or hostname"),
+);
+
+/** `loopback` (and other Express presets), a hop count, or IPs/CIDRs, comma-separated. */
+const TrustProxy = custom<number | string>((value) => {
+  const message = fail(
+    "must be loopback, a hop count, or comma-separated IPs/CIDRs",
+  );
+  if (/^\d+$/.test(value)) {
+    const hops = Number(value);
+    return hops <= 100 ? { ok: hops } : message;
+  }
+  const items = value.split(",").map((item) => item.trim());
+  const ok = items.every((item) => TRUST_PRESETS.has(item) || isCidr(item));
+  return ok ? { ok: items.join(",") } : message;
+});
+
+function isCidr(item: string): boolean {
+  const [address = "", prefix, ...rest] = item.split("/");
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d+$/.test(prefix)) return false;
+  return Number(prefix) <= (version === 4 ? 32 : 128);
+}
+
+const PortalUiDir = custom((path) => {
+  try {
+    if (!statSync(path).isDirectory()) throw new Error("not a directory");
+    readFileSync(join(path, "index.html"));
+  } catch {
+    return fail("must be a readable directory containing index.html");
+  }
+  return { ok: path };
+});
+
+const HttpEnvSchema = z.object({
+  PUBLIC_BASE_URL: PublicBaseUrl,
+  HTTP_HOST: ListenHost.optional(),
+  HTTP_PORT: intInRange(1, 65535).optional(),
+  HTTP_TRUST_PROXY: TrustProxy.optional(),
+  HTTP_RATE_LIMIT_PER_TOKEN: intInRange(1, 100_000).optional(),
+  HTTP_NOT_FOUND_LIMIT_PER_IP: intInRange(1, 100_000).optional(),
+  PORTAL_UI_DIR: PortalUiDir.optional(),
+  // H18: a shared key must never be used in place of a user's key.
+  DCM_API_KEY: z
+    .undefined({ error: "must not be set in HTTP mode" })
+    .optional(),
+});
+
+/**
+ * Loads HTTP mode's whole configuration: DCM (without a key), vault and HTTP
+ * settings. Problems from all three are reported in one ConfigError.
+ */
+export function loadHttpConfig(
+  env: Record<string, string | undefined> = process.env,
+): HttpModeConfig {
+  const problems: string[] = [];
+  const attempt = <T>(load: () => T): T | undefined => {
+    try {
+      return load();
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      problems.push(err.message);
+      return undefined;
+    }
+  };
+
+  const dcm = attempt(() => loadDcmServerConfig(env));
+  const vault = attempt(() => loadVaultConfig(env));
+  const parsed = HttpEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map(
+      (issue) => `  - ${String(issue.path[0])} ${issue.message}`,
+    );
+    problems.push(`Invalid HTTP configuration:\n${lines.join("\n")}`);
+  }
+  if (!dcm || !vault || !parsed.success) {
+    throw new ConfigError(problems.join("\n"));
+  }
+
+  const e = parsed.data;
+  return {
+    app: {
+      publicBaseUrl: e.PUBLIC_BASE_URL,
+      trustProxy: e.HTTP_TRUST_PROXY ?? HTTP_DEFAULTS.trustProxy,
+      rateLimitPerToken:
+        e.HTTP_RATE_LIMIT_PER_TOKEN ?? HTTP_DEFAULTS.rateLimitPerToken,
+      notFoundLimitPerIp:
+        e.HTTP_NOT_FOUND_LIMIT_PER_IP ?? HTTP_DEFAULTS.notFoundLimitPerIp,
+      ...(e.PORTAL_UI_DIR !== undefined && { portalUiDir: e.PORTAL_UI_DIR }),
+    },
+    listen: { host: e.HTTP_HOST ?? "127.0.0.1", port: e.HTTP_PORT ?? 3000 },
+    dcm,
+    vault,
+  };
+}

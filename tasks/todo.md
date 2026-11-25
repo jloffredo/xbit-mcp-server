@@ -151,7 +151,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 
 ## Phase 3: Process, health and portal slots
 
-- [ ] **Task 7: `loadHttpConfig`** (S)
+- [x] **Task 7: `loadHttpConfig`** (S)
   - Description:
     - `src/http/config.ts` combines `loadDcmServerConfig`, `loadVaultConfig` and the `HTTP_*`/`PUBLIC_BASE_URL`/`PORTAL_UI_DIR` rules from the spec table.
     - All problems are collected into one `ConfigError`.
@@ -165,6 +165,12 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/config.test.ts`
   - Files: `src/http/config.ts`, `tests/http/config.test.ts`
   - Depends on: 1 (can run in parallel with 3–6)
+  - Done 2026-11-25.
+    - Returns `{ app: HttpConfig, listen: { host, port }, dcm, vault }`. `HttpConfig` gained `portalUiDir?` for Task 10.
+    - The DCM, vault and HTTP parsers each run, and their messages are joined into one `ConfigError`.
+    - `HTTP_TRUST_PROXY` accepts the Express presets `loopback`, `linklocal` and `uniquelocal`, a hop count from 0 to 100, or IPs/CIDRs (v4 and v6, prefix checked). It rejects `true`, because trusting every hop would let any client choose its IP.
+    - `PUBLIC_BASE_URL` also rejects credentials, and is normalized to `url.origin`.
+    - Caught in my own review: the first version flagged errors with a `"!"` prefix on the returned string, so a valid value starting with `!` would have been treated as an error and echoed. It now uses a `{ ok } | { error }` result type, with a regression test.
 
 - [ ] **Task 8: `KeyVault.ping()` across both stores** (M)
   - Description:
