@@ -263,7 +263,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 
 ## Phase 4: Guarantees and docs
 
-- [ ] **Task 12: Leak guard and coverage thresholds** (M)
+- [x] **Task 12: Leak guard and coverage thresholds** (M)
   - Description:
     - `tests/http/leak-guard.test.ts` uses a canary token (well formed, `xbv1_…`) and a canary key in the vault. It drives every path in H1–H19, plus startup config errors.
     - It captures `deps.log`, `process.stdout` and `process.stderr` (via `util.format`, as the vault leak guard does), every response body and header, and every error `message`, `stack` and `String(err)`.
@@ -275,6 +275,11 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- --coverage`
   - Files: `tests/http/leak-guard.test.ts`, `vitest.config.ts`
   - Depends on: 11
+  - Done 2026-11-25.
+    - **Coverage:** 23 MCP paths, both rate limits, four kinds of resolve failure (each with canaries in `cause` or `message`), a readyz ping failure, and startup `ConfigError`. Checked against app log lines, console output, stdout and stderr, every response body and header, and the error's `message`, `stack`, `String()` and JSON.
+    - **Found, and clarified in the spec (H14):** when the client puts its own token in its JSON-RPC body as the tool name or a tool argument, it comes back in that same response. The SDK answers `Tool <name> not found`, and v1 tool errors name the DCM path built from the argument. Nothing goes to anyone else, and logs still record `"other"` and never the value. Those three cases replace the client's own token before checking the body, and are still checked in full for logs and headers. Every other case is fully strict.
+    - **Mutation checks, all caught:** logging `url: req.originalUrl` (6 tests fail); removing the custom error handler so Express's default runs (2 fail); an error body built from `err.message` (2 fail).
+    - **Coverage:** `src/http/**` at **99.23% lines** (threshold 90%, `main.ts` excluded). 536 unit tests green.
 
 - [ ] **Task 13: README and proven proxy examples** (S)
   - Description:
