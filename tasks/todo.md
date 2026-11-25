@@ -85,7 +85,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - When headers were already sent (an error mid-response), the handler destroys the socket instead of writing a second response.
     - Mutation check: removing `app.use(errorHandler(log))` makes the three H9 tests fail.
 
-- [ ] **Task 4: Guards: response headers, Host/Origin, content-type, body limits** (M)
+- [x] **Task 4: Guards: response headers, Host/Origin, content-type, body limits** (M)
   - Description:
     - `src/http/guards.ts`, with each guard exported separately:
       - `securityHeaders`: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and `app.disable("x-powered-by")`;
@@ -100,6 +100,11 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test -- tests/http/`
   - Files: `src/http/guards.ts`, `src/http/errors.ts`, `src/http/app.ts`, `tests/http/guards.test.ts`
   - Depends on: 3
+  - Done 2026-11-25.
+    - Test harness: `startApp` now binds the port before building the app and sets `publicBaseUrl` to the real origin, because `fetch` can't override `Host`. Wrong-Host and other raw cases use the new `rawRequest` helper over `node:http`.
+    - Every H8 case checks that the vault is never called. Before the guards, some of these statuses already came from the SDK or from body-parser, but only after resolve.
+    - A request with no `Host` header at all (HTTP/1.0) also gets 403.
+    - **For Task 9:** the Host check is app-wide, so a load balancer or orchestrator probe that sends `Host: <pod-ip>` would get 403 on `/healthz` and `/readyz`. Decide there, with the user if it changes the spec, whether health endpoints sit before the Host guard.
 
 - [ ] **Task 5: Rate limits** (M)
   - Description:

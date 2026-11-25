@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createServer as createHttpServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -8,7 +9,6 @@ import { createKeyVault, type KeyVault } from "../../src/vault/index.js";
 import { MemoryVaultStore } from "../vault/memory-store.js";
 
 export const DCM_BASE_URL = "https://dcm.example.org";
-export const PUBLIC_BASE_URL = "https://mcp.example.org";
 
 export interface DcmRequest {
   method: string;
@@ -65,21 +65,28 @@ export interface StartAppOptions extends Partial<HttpAppDeps> {
   dcmResponder?: DcmResponder;
 }
 
-/** createHttpApp on an ephemeral port, with an in-memory vault and stub DCM. */
+/**
+ * createHttpApp on an ephemeral port, with an in-memory vault and stub DCM.
+ * The port is bound first so `publicBaseUrl` can be the real origin: fetch
+ * can't override `Host`, and the Host guard (H7) checks it against that URL.
+ */
 export async function startApp(options: StartAppOptions = {}) {
-  const { dcmResponder, ...overrides } = options;
+  const { dcmResponder, config, ...overrides } = options;
+  const server = createHttpServer();
+  server.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const { port } = server.address() as AddressInfo;
+  const url = `http://127.0.0.1:${port}`;
+
   const vault = createMemoryVault();
   const dcm = createDcmStub(dcmResponder);
   const app = createHttpApp({
     vault,
     dcm: { baseUrl: DCM_BASE_URL, timeoutMs: 1000, fetch: dcm.fetch },
-    config: { publicBaseUrl: PUBLIC_BASE_URL },
+    config: { publicBaseUrl: url, ...config },
     ...overrides,
   });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise<void>((resolve) => server.once("listening", resolve));
-  const { port } = server.address() as AddressInfo;
-  const url = `http://127.0.0.1:${port}`;
+  server.on("request", app);
 
   return {
     url,
@@ -109,4 +116,51 @@ export async function connectClient(url: string, token: string) {
   }
 
   return { client, call, close: () => client.close() };
+}
+
+export interface RawResponse {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+/**
+ * A request over node:http, which (unlike fetch) can send any Host header.
+ * `url` is the app's origin; `path` may include a query string.
+ */
+export function rawRequest(
+  url: string,
+  options: {
+    method?: string;
+    path: string;
+    headers?: Record<string, string>;
+    body?: string | Buffer;
+  },
+): Promise<RawResponse> {
+  const { hostname, port } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname,
+        port,
+        method: options.method ?? "POST",
+        path: options.path,
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString("utf8"),
+          }),
+        );
+        res.on("error", reject);
+      },
+    );
+    req.on("error", reject);
+    req.end(options.body);
+  });
 }

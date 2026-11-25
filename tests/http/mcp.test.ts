@@ -4,7 +4,6 @@ import { connect as connectStdioServer } from "../helpers.js";
 import {
   connectClient,
   jsonResponse,
-  PUBLIC_BASE_URL,
   register,
   startApp,
   type StartAppOptions,
@@ -145,7 +144,7 @@ describe("POST /mcp/:token", () => {
 
     expect(await call("xbit_whoami")).toEqual({
       isError: true,
-      text: `DCM rejected your stored API key (401). Register your current key at ${PUBLIC_BASE_URL}.`,
+      text: `DCM rejected your stored API key (401). Register your current key at ${url}.`,
     });
   });
 

@@ -3,6 +3,7 @@ import type { createServer } from "../server.js";
 import type { KeyVault } from "../vault/index.js";
 import type { HttpConfig } from "./config.js";
 import { errorHandler, methodNotAllowed, notFound } from "./errors.js";
+import { hostAndOrigin, requireJson, securityHeaders } from "./guards.js";
 import { mcpRoute } from "./mcp-route.js";
 
 export interface HttpAppDeps {
@@ -19,11 +20,18 @@ export interface HttpAppDeps {
 export function createHttpApp(deps: HttpAppDeps): Express {
   const log = deps.log ?? ((line) => void process.stdout.write(`${line}\n`));
   const app = express();
+  app.disable("x-powered-by");
   app.set("etag", false);
+
+  // Order matters (SPEC-http-transport.md, "Request flow"): cheap checks
+  // first, and nothing before the vault lookup reads the token.
+  app.use(securityHeaders);
+  app.use(hostAndOrigin(deps.config.publicBaseUrl));
 
   app
     .route("/mcp/:token")
     .post(
+      requireJson,
       express.json({ limit: "256kb" }),
       mcpRoute({
         vault: deps.vault,
