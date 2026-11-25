@@ -1,6 +1,6 @@
 # Spec: http-transport
 
-Module `http-transport` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-25**. Plan: [`tasks/plan.md`](tasks/plan.md). It depends on `key-vault` (done) and uses `KeyVault.resolve`, `close` and a new `ping` (see "Changes outside `src/http/`").
+Module `http-transport` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-25**. Plan: [`tasks/archive/http-transport-plan.md`](tasks/archive/http-transport-plan.md). It depends on `key-vault` (done) and uses `KeyVault.resolve`, `close` and a new `ping` (see "Changes outside `src/http/`").
 
 ## Assumptions
 

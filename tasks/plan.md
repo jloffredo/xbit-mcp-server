@@ -1,51 +1,83 @@
-# Implementation Plan: http-transport
+# Implementation Plan: portal-api
 
-Spec: [`SPEC-http-transport.md`](../SPEC-http-transport.md) (approved 2026-11-25). Module map: [`CAPABILITIES.md`](../CAPABILITIES.md). Task checklist: [`tasks/todo.md`](todo.md). Completed plans (v1, key-vault) are in [`tasks/archive/`](archive/).
+Spec: [`SPEC-portal-api.md`](../SPEC-portal-api.md) (approved 2026-11-25). Module map: [`CAPABILITIES.md`](../CAPABILITIES.md). Task checklist: [`tasks/todo.md`](todo.md). Earlier plans (v1, key-vault, http-transport) are in [`tasks/archive/`](archive/). http-transport still has two open items there: the MCP Inspector check, which the user runs, and its final review.
 
 ## Overview
 
-Build `src/http/`, a stateless Streamable HTTP front end. It resolves `/mcp/{token}` through the vault, builds a `DcmClient` with that user's key for the length of one request, and serves the same 25 tools as stdio. The riskiest part is the SDK's stateless transport under Express 5 with a pre-parsed body and per-request teardown, so Task 2 proves it end to end with a real MCP client before any guard or limit is added. Everything after that is layered onto a working path, one acceptance id at a time. The process entrypoint, MySQL and the proxy come last, because the in-memory vault and a stub DCM `fetch` cover all behavior up to that point.
+Build `src/portal-api/`, an Express `Router` that `http-transport` mounts at `/api`. It has four `POST` endpoints, and each one:
+
+1. verifies the submitted DCM key with `GET /api/v1/me`;
+2. makes exactly one vault call, for the `dcmUserId` DCM returned;
+3. answers with the fixed JSON contract.
+
+There are two risks, and both come first.
+
+- **What `/me` really returns.** The spec's assumption 8 says the real response may not match the OpenAPI file. Task 1 checks the live sandbox before `verifyKey` is written against it.
+- **Plugging a router into the transport's pipeline.** The router has to work with the transport's request log, guards and error handler. Task 2 proves this with one endpoint end to end, including using the returned `mcpUrl` on `/mcp`, before anything else is added.
+
+After that, the remaining endpoints, input rules, limits and log fields are added onto a working path. Wiring into `main.ts` and the MySQL integration test come last.
 
 ## Architecture Decisions
 
-- **`createHttpApp(deps)` returns an Express app and never listens.** Tests call `app.listen(0)` and use real `fetch` and a real SDK `Client`, so no supertest is needed. `main.ts` is the only file that reads env, opens MySQL, listens and handles signals.
+- **`createPortalApiRouter(deps)` returns a `Router` and never reads env.** It is the only export of `src/portal-api/index.ts`, and `main.ts` is the only caller outside tests.
 
   ```ts
-  interface HttpAppDeps {
-    vault: Pick<KeyVault, "resolve" | "ping">;
+  interface PortalApiDeps {
+    vault: Pick<KeyVault, "upsertKey" | "reissueToken" | "revoke" | "status">;
     dcm: { baseUrl: string; timeoutMs: number; fetch?: typeof fetch };
-    config: HttpConfig; // publicBaseUrl, trustProxy, limits, portalUiDir
-    apiRouter?: Router; // portal-api, later
-    log?: (line: string) => void; // default: process.stdout.write
-    now?: () => number; // rate-limit windows
+    publicBaseUrl: string; // builds mcpUrl
+    limits: { perIp: number; keyRejectPerIp: number }; // P9
+    log?: (line: string) => void; // vault_integrity_failure event; default stdout
+    now?: () => number; // limiter windows
   }
   ```
 
-- **The middleware order is fixed and cheap-first** (spec "Request flow"): headers → Host/Origin → method → per-IP 404 limiter → content-type → `express.json({ limit: "256kb" })` → resolve → per-user limiter → MCP. Each guard is a small named middleware in `guards.ts`, so the order is visible in `app.ts` and each one is tested alone.
-- **One error table.** `src/http/errors.ts` holds every fixed JSON-RPC body (403, 404, 405, 413, 415, 429, 500, 503, -32700) and the app's final error handler. Body-parser errors are mapped by `err.type` (`entity.too.large`, `entity.parse.failed`), never by `err.message`, because Node's `JSON.parse` message quotes part of the input.
-- **The 401 hint lives on `DcmClient`.** `DcmClientOptions.unauthorizedMessage` travels on the thrown `DcmHttpError`, and `describeError` uses it for status 401. `createServer` and the five tool files don't change (spec updated during planning).
-- **The SDK transport's own DNS-rebinding options stay off.** Host and Origin are checked by our guard against `PUBLIC_BASE_URL`, before the vault, so one place owns the rule and its 403 body.
-- **The per-request lifecycle is tied to `res.on("close")`.** `transport.close()` and then `server.close()` run whether the response finished or the client went away. A test counts open servers to prove nothing builds up.
-- **Rate limiting is a hand-written fixed-window counter** (`rate-limit.ts`, about 50 lines, injected clock) with a cap on tracked keys (default 10,000; the oldest window is evicted first). Two instances: per `dcmUserId` and per client IP for 404s. No new dependency.
-- **Request logging** sets `res.locals.logFields`, filled in by the route (`route`, `dcmUserId`, `rpcMethod`, `tool`). One `res.on("finish"/"close")` hook writes the line. The route template is set explicitly by each route, not taken from `req.route`, so an unmatched path logs `route: "*"` instead of the raw URL.
-- **`ping()` is added to the vault API before `/readyz`** (Task 8). It is a key-vault change, approved in the spec's Resolved Questions, so it goes through the shared contract suite for both stores, and `SPEC-key-vault.md` is updated.
-- **Proxy examples are proven, not just written.** Task 12 runs Caddy and nginx in Docker in front of the app and checks that their access logs show `/mcp/[redacted]`. This is a one-off script under `docs/proxy/`, not part of `npm test`.
+- **`verifyKey` reuses `DcmClient`.** It builds a client per call with the submitted key, calls `get("/api/v1/me")`, and maps the outcome:
+  - `DcmHttpError` with status 401 or 403 → `key_rejected`;
+  - any other `DcmHttpError`, `DcmNetworkError` or an unusable body → `dcm_unavailable`;
+  - `active: false` → `account_inactive`.
+
+  This way the timeout, URL building and `GET`-only rule come from v1 code that's already tested. It returns only `{ dcmUserId, username }`, and the rest of `/me` is dropped right there.
+
+- **One error table, separate from the JSON-RPC one.** `src/portal-api/errors.ts` has `PORTAL_ERRORS` (code → status, message, extra headers), the `PortalError` class (carries a code only), `sendPortalError`, and `portalErrorHandler(log)` as the router's last handler.
+  - Errors are mapped by class (`PortalError`, `VaultUnavailableError`, `VaultIntegrityError`) or by body-parser's `err.type`. `err.message` is never read.
+  - The router ends with its own 404 and error handler. A portal error therefore never reaches the transport's JSON-RPC handler (P10).
+- **The request log is owned by the transport.** The router only fills in fields.
+  - `routeTemplate` gets an exact-match list of the four paths.
+  - `ResolvedLogFields` becomes a union of the MCP shape (`rpcMethod` required) and the API shape `{ dcmUserId?, apiOutcome }`.
+  - A `setApiLogFields(res, patch)` helper merges `dcmUserId` and `apiOutcome` into the fields. `sendPortalError` and `sendOk` set `apiOutcome`, so no handler can forget it.
+- **The middleware order is fixed, cheap checks first** (spec "Request flow"):
+
+  ```
+  router.use(limits)                          // perIp.take, rejected.check → 429
+  for each path: router.route(path)
+    .post(requireJson, jsonBody, parseBody, handler)  // 415 → 413/400 → 400
+    .all(methodNotAllowed)                    // 405 Allow: POST, OPTIONS included
+  router.use(apiNotFound)                     // 404 not_found
+  router.use(portalErrorHandler(log))
+  ```
+
+- **The limits reuse `createFixedWindowLimiter`**, the transport's limiter, with no changes: per-IP requests over 60 s, and rejected keys over 15 minutes.
+  - `rejected.check(ip)` blocks requests before DCM is called.
+  - `rejected.take(ip)` runs only on a DCM 401 or 403.
+- **Tests mount the router through the real `createHttpApp`.** `startApp` in `tests/http/helpers.ts` gains a `makeApiRouter(ctx)` option, because `publicBaseUrl` is only known after the port is bound. A new `startPortal()` helper in `tests/portal-api/helpers.ts` wraps it, with the memory vault, the DCM stub and a fake clock.
+  - The DCM stub's responder may return a `Promise` and honors `init.signal`, so a test can make DCM hang past the timeout (P6).
+  - Using the existing fetch stub instead of an HTTP server is recorded in the spec's Testing Strategy.
+- **The config stays in one loader.** `loadHttpConfig` parses `PORTAL_RATE_LIMIT_PER_IP` and `PORTAL_KEY_REJECT_LIMIT_PER_IP` and returns them as `portal: { rateLimitPerIp, keyRejectLimitPerIp }` in `HttpModeConfig`, with defaults in `HTTP_DEFAULTS`. Problems are still reported together in one `ConfigError`.
 
 ## Dependency Graph
 
 ```
-T1 DcmClient 401 hint + loadDcmServerConfig
- └── T2 Thin slice: createHttpApp + POST /mcp/:token (H1 H2 H4 H5 H10)
-      ├── T3 Token errors: 404/405/path-only, vault errors (H3 H6 H9 H19)
-      │    └── T4 Guards: headers, Host/Origin, content-type, body (H7 H8 H12)
-      │         ├── T5 Rate limits (H11)
-      │         └── T6 Request log (H13)
-      ├── T7 HTTP config: loadHttpConfig (H18)            ── parallel with T3–T6
-      ├── T8 Vault ping (key-vault)  → T9 /healthz /readyz (H15)
-      └── T10 /api mount + static UI (H16)
-T5 T6 T7 T9 T10 → T11 main.ts, scripts, shutdown, MySQL integration (H17)
-T11 → T12 Leak guard + coverage (H14)  ·  T13 README + proxy examples
-T12 T13 → manual smoke (sandbox key of the day)
+T1 /me shape (live sandbox) + verifyKey (P6)
+ └── T2 Thin slice: router + POST /registration + errors + log fields seam (P1 P2)
+      ├── T3 status / reissue / revoke + concurrency (P3 P4 P5 P15)
+      ├── T4 Body, key placement, 404/405/OPTIONS (P7 P8, part of P10 P11)
+      │    └── T5 Rate limits (P9)
+      └── T6 Request log fields (P12)                  ── parallel with T3–T5
+T3 T4 T5 T6 → T7 Config + main.ts + MySQL integration (P14)
+T7 → T8 Error contract sweep, browser hardening, leak guard, coverage (P10 P11 P13)
+T8 → T9 Docs (README, http-transport spec, CAPABILITIES)
+T9 → manual smoke with that day's sandbox key (Success Criterion 5)
 ```
 
 ## Task List
@@ -54,59 +86,50 @@ Full details for each task (description, acceptance, verification, files) are in
 
 ### Phase 1: Risk first
 
-- [ ] Task 1: `DcmClient` 401 hint and `loadDcmServerConfig` (S)
-- [ ] Task 2: Thin slice: stateless MCP over `POST /mcp/:token` with the in-memory vault (M)
+- [ ] Task 1: Confirm the `/me` shape against the sandbox, and `verifyKey` (P6) (S)
+- [ ] Task 2: Thin slice: router, `POST /api/v1/registration`, error table, log-field seam (P1, P2) (M)
 
-### Checkpoint A: a real MCP client lists and calls tools through a token URL
+### Checkpoint A: a key registered through `/api` gives an `mcpUrl` that works on `/mcp`
 
-### Phase 2: Hardening the endpoint
+### Phase 2: The rest of the contract
 
-- [ ] Task 3: Token and vault error responses (H3, H6, H9, H19) (M)
-- [ ] Task 4: Guards: response headers, Host/Origin, content-type, body limits (H7, H8, H12) (M)
-- [ ] Task 5: Rate limits (H11) (M)
-- [ ] Task 6: Request log (H13) (S)
+- [ ] Task 3: Status, reissue and revoke, plus concurrent registration (P3, P4, P5, P15) (M)
+- [ ] Task 4: Body rules, key placement, 404/405/`OPTIONS` (P7, P8) (M)
+- [ ] Task 5: Rate limits (P9) (S)
+- [ ] Task 6: Request log fields (P12) (S)
 
-### Checkpoint B: H1–H13 and H19 green, in memory
+### Checkpoint B: P1–P9, P12 and P15 green in memory; review with the user
 
-### Phase 3: Process, health and portal slots
+### Phase 3: Wiring and guarantees
 
-- [ ] Task 7: `loadHttpConfig` (H18) (S)
-- [ ] Task 8: `KeyVault.ping()` across both stores (key-vault API change) (M)
-- [ ] Task 9: `/healthz` and `/readyz` (H15) (S)
-- [ ] Task 10: `/api` mount and static portal UI (H16) (S)
-- [ ] Task 11: `main.ts`, scripts, graceful shutdown, MySQL integration (H17) (M)
-
-### Checkpoint C: `npm run start:http` serves a seeded user against MySQL
-
-### Phase 4: Guarantees and docs
-
-- [ ] Task 12: Leak guard and coverage thresholds (H14) (M)
-- [ ] Task 13: README and proven proxy examples (S)
+- [ ] Task 7: Config, `main.ts` wiring, MySQL integration test (P14) (M)
+- [ ] Task 8: Error contract sweep, browser hardening, leak guard, coverage threshold (P10, P11, P13) (M)
+- [ ] Task 9: README, http-transport spec and `CAPABILITIES.md` (S)
 
 ### Checkpoint: Complete
 
-- [ ] All six Success Criteria in the spec verified, including the manual smoke with that day's sandbox key
-- [ ] `CAPABILITIES.md` marks http-transport as done
+- [ ] All six Success Criteria in the spec verified, including the `curl` smoke on the compose stack with that day's sandbox key
+- [ ] `CAPABILITIES.md` marks portal-api as done
 
 ## Risks and Mitigations
 
-| Risk                                                                                                                                                                                                  | Impact | Mitigation                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The SDK's stateless `StreamableHTTPServerTransport` behaves differently from what the spec assumes under Express 5 (pre-parsed body, `enableJsonResponse`, the `Accept` header it requires, teardown) | High   | Task 2 proves it with a real SDK `Client` first. If it needs changes (for example the client's `Accept: application/json, text/event-stream`), the spec is updated before Task 3. |
-| Body-parser or Express default handling leaks input into errors or logs                                                                                                                               | High   | The custom error handler is in place from Task 3. Errors are mapped by `err.type`. Task 12's mutation checks prove that the default handler and `originalUrl` logging get caught. |
-| The proxy rewrites `Host`, so every request gets 403                                                                                                                                                  | Med    | The README and proxy examples say to pass the original Host. Task 13 runs both proxies for real. The 403 has its own log `route` and status, so it's easy to spot.                |
-| A per-request `McpServer` plus registering 25 tools is slow                                                                                                                                           | Low    | Task 2 measures the median time of 100 `tools/list` calls in-process and records it in todo. Nothing is optimized unless it exceeds 20 ms.                                        |
-| Rate-limit maps grow without bound under an IP flood                                                                                                                                                  | Med    | Key cap with eviction, tested in Task 5.                                                                                                                                          |
-| Adding `ping()` to `VaultStore` breaks the key-vault guarantees                                                                                                                                       | Low    | Contract suite on both stores, plus the existing leak-guard and boundary tests, all rerun in Task 8.                                                                              |
-| The manual smoke needs a DCM key that resets daily                                                                                                                                                    | Low    | Ask the user for that day's key when the smoke test starts. It's passed through env only.                                                                                         |
+| Risk                                                                                                        | Impact | Mitigation                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/me` doesn't match either shape in assumption 8, for example a different envelope or a string `id`         | Med    | Task 1 checks the live sandbox first. If neither shape fits, stop, update assumption 8 with the user, then write `verifyKey`.                                                       |
+| A portal error reaches the transport's JSON-RPC error handler or Express's default one, which prints stacks | High   | The router has its own last 404 and error handler from Task 2. Task 8 sweeps every row of the error table and adds a mutation check (`err.message` in a body).                      |
+| Body-parser or zod errors quote the submitted key                                                           | High   | Map by `err.type` and by class only, and never forward zod's issues. The leak guard in Task 8 submits the canary key in every malformed form (extra field, inner space, oversized). |
+| Widening `ResolvedLogFields` loosens the `/mcp` log (for example `rpcMethod` becoming optional there)       | Med    | A discriminated union keeps `rpcMethod` required for MCP fields. The existing H13 tests run unchanged in Task 6.                                                                    |
+| The rejected-key limit locks out real users behind a shared NAT                                             | Low    | It's per process and resets after 15 minutes, and it's configurable. The README says this. It's accepted as the price of stopping key guessing.                                     |
+| The user's display data (`username`) leaks into logs                                                        | Med    | `verifyKey` returns `username` only toward the response body. Task 6's log test and Task 8's leak guard assert it's absent from every log line.                                     |
+| The manual smoke needs a DCM key that resets daily                                                          | Low    | Use the key the user put in `deploy/.env` on the same day, otherwise ask for that day's key. Pass it through env or the request body only.                                          |
 
 ## Parallelization
 
-- Task 7 (config) and Tasks 8–9 (ping, health) only need Task 2's `createHttpApp` shape, so they can run alongside Tasks 3–6.
-- Task 10 can also run in parallel, but it touches `app.ts` too: merge it after Task 4 to avoid conflicts in the middleware order.
-- Tasks 11–13 are sequential.
-- `portal-api` can start its spec now, because its only contract with this module is `apiRouter?: Router`, mounted at `/api`, behind the same header, Host and Origin guards.
+- Task 6 only needs Task 2's seam and can run alongside Tasks 3–5.
+- Tasks 3 and 4 both edit `routes.ts` or `index.ts`, so run them one after the other to avoid conflicts.
+- Tasks 7–9 are sequential.
+- `portal-ui` can start its spec now. Its only contract with this module is the endpoint and error tables in `SPEC-portal-api.md`.
 
 ## Open Questions
 
-None.
+None. The `/me` shape is answered by Task 1.

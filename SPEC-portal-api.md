@@ -1,6 +1,6 @@
 # Spec: portal-api
 
-Module `portal-api` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **draft, awaiting approval**. It depends on `key-vault` (done) and uses `upsertKey`, `reissueToken`, `revoke` and `status`. It plugs into `http-transport` (built) through `createHttpApp({ apiRouter })`. `portal-ui` depends on this spec's request and response contract only.
+Module `portal-api` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-25**. Plan: [`tasks/plan.md`](tasks/plan.md). It depends on `key-vault` (done) and uses `upsertKey`, `reissueToken`, `revoke` and `status`. It plugs into `http-transport` (built) through `createHttpApp({ apiRouter })`. `portal-ui` depends on this spec's request and response contract only.
 
 ## Assumptions
 
@@ -201,7 +201,7 @@ export function reissueRoute(deps: RouteDeps): RequestHandler {
 
 ## Testing Strategy
 
-- **Vitest**, with the same split as before: unit tests in `tests/portal-api/` (memory vault, an `http.createServer` stub for DCM `/me`, the real `createHttpApp`), and integration tests in `tests/integration/` (a real process and MySQL through Testcontainers, as in `http.mysql.test.ts`).
+- **Vitest**, with the same split as before: unit tests in `tests/portal-api/` (memory vault, the `createDcmStub` fetch stand-in from `tests/http/helpers.ts` for DCM `/me`, the real `createHttpApp`), and integration tests in `tests/integration/` (a real process and MySQL through Testcontainers, as in `http.mysql.test.ts`).
 - **Through HTTP:** tests send real requests to `createHttpApp` with the router mounted, so the transport's guards, headers and log apply as they will in production. `verifyKey` and `parseBody` also get direct unit tests for their edge cases.
 - **The DCM stub** records every `/me` call with its `api-key`, and can be set per test to answer 200 (either shape), 401, 403, 500, an unusable shape, or a hang past the timeout.
 - **Coverage:** 90% lines for `src/portal-api/**`, added to `vitest.config.ts` beside the `src/http/**` threshold.
@@ -254,9 +254,9 @@ export function reissueRoute(deps: RouteDeps): RequestHandler {
 2. **Revoking with the token alone:** no. Every action needs the key.
 3. **Identity in responses:** `dcmUserId` and `username`.
 4. **Rate limits:** 10 requests per minute per IP. Past 5 rejected keys per 15 minutes per IP, that IP is blocked until the window ends.
+5. **Inactive accounts:** 403 `account_inactive`, and nothing is stored (accepted with the spec, 2026-11-25).
+6. **Status for an unregistered user:** **200** `registered: false`. Reissue and revoke return 404 (accepted with the spec, 2026-11-25).
 
 ## Open Questions
 
 1. **`/me` response shape (assumption 8):** Task 1 checks it against the sandbox. No decision needed unless it's neither shape.
-2. **Inactive accounts (assumption 7):** they get 403 and nothing is stored. Correct this if you'd rather not check `active`.
-3. **Status for an unregistered user:** **200** `registered: false`, not 404. The UI gets one shape to render either way, while reissue and revoke return 404. Say so if you prefer 404 everywhere.
