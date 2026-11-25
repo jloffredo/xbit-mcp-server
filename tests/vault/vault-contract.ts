@@ -803,6 +803,25 @@ export function runVaultContract(
       });
     });
 
+    describe("ping (readiness, SPEC-http-transport.md H15)", () => {
+      it("resolves, writes no audit event and changes no entry", async () => {
+        const r = await vault.upsertKey(ALICE, KEY_A);
+        if (r.status !== "created") throw new Error("unreachable");
+        const before = await h.store.findByUserId(ALICE);
+        const eventsBefore = await h.auditEvents();
+
+        advance(10 * MINUTE);
+        await expect(vault.ping()).resolves.toBeUndefined();
+
+        expect(await h.store.findByUserId(ALICE)).toEqual(before);
+        expect(await h.auditEvents()).toEqual(eventsBefore);
+      });
+
+      it("works on an empty vault", async () => {
+        await expect(vault.ping()).resolves.toBeUndefined();
+      });
+    });
+
     describe("input validation", () => {
       it.each([0, -1, 1.5, 2 ** 32, Number.NaN, "101", null])(
         "rejects dcmUserId %j",

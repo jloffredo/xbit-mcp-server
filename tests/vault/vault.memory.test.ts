@@ -53,6 +53,7 @@ describe("createKeyVault: store failures", () => {
     ],
     ["revoke", (v: ReturnType<typeof createKeyVault>) => v.revoke(1)],
     ["status", (v: ReturnType<typeof createKeyVault>) => v.status(1)],
+    ["ping", (v: ReturnType<typeof createKeyVault>) => v.ping()],
   ])("%s maps driver errors to VaultUnavailableError", async (_name, call) => {
     const vault = createKeyVault({
       store: failingStore(driverError),

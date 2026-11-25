@@ -172,7 +172,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
     - `PUBLIC_BASE_URL` also rejects credentials, and is normalized to `url.origin`.
     - Caught in my own review: the first version flagged errors with a `"!"` prefix on the returned string, so a valid value starting with `!` would have been treated as an error and echoed. It now uses a `{ ok } | { error }` result type, with a regression test.
 
-- [ ] **Task 8: `KeyVault.ping()` across both stores** (M)
+- [x] **Task 8: `KeyVault.ping()` across both stores** (M)
   - Description:
     - Add `ping(): Promise<void>` to `VaultStore` and `KeyVault`, wrapped in `guard()` so failures throw `VaultUnavailableError`.
     - MySQL: `SELECT 1` on a pooled connection. Memory fake: resolves, or throws when its test-only `failNext` is set.
@@ -185,6 +185,11 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - Verify: `npm test && npm run test:integration`
   - Files: `src/vault/store.ts`, `src/vault/index.ts`, `src/vault/mysql-store.ts`, `tests/vault/memory-store.ts`, `tests/vault/vault-contract.ts` (+ a `SPEC-key-vault.md` doc edit and one leak-guard case)
   - Depends on: none (can start any time)
+  - Done 2026-11-25.
+    - `VaultStore.ping()` and `KeyVault.ping()` were added. MySQL runs `SELECT 1` on the pool. The memory fake resolves unless it has been closed.
+    - Failure cases reuse the existing `failingStore` proxies in `vault.memory.test.ts` and `leak-guard.test.ts`, so the planned `failNext` hook wasn't needed.
+    - Contract case on both stores: no row or audit change. `npm test` has 502 tests and `npm run test:integration` has 113, all green.
+    - `SPEC-key-vault.md`: `ping` is in the Public API and recorded as acceptance A13, and `http-transport` is listed as its consumer.
 
 - [ ] **Task 9: `/healthz` and `/readyz`** (S)
   - Description:

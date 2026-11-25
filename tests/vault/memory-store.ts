@@ -182,6 +182,10 @@ export class MemoryVaultStore implements VaultStore {
     return false;
   }
 
+  async ping(): Promise<void> {
+    this.#open();
+  }
+
   async close(): Promise<void> {
     this.#closed = true;
   }

@@ -218,6 +218,7 @@ describe("store failures carrying canaries in message and sql", () => {
     ["reissueToken", (v) => v.reissueToken(1)],
     ["revoke", (v) => v.revoke(1)],
     ["status", (v) => v.status(1)],
+    ["ping", (v) => v.ping()],
   ])("%s", async (_name, call) => {
     for (const error of [driverError(), `thrown string ${CANARY_KEY}`]) {
       const err = await caught(() => call(vaultOn(failingStore(error))));

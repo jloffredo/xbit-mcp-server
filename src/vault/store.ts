@@ -99,6 +99,9 @@ export interface VaultStore {
    */
   reencrypt(id: number, from: SealedKey, to: SealedKey): Promise<boolean>;
 
+  /** Cheap round trip to storage (readiness). Reads and writes no rows. */
+  ping(): Promise<void>;
+
   close(): Promise<void>;
 }
 

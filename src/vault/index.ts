@@ -52,6 +52,8 @@ export interface KeyVault {
   revoke(dcmUserId: number): Promise<boolean>;
   /** Timestamps only, never secrets. Null if there is no entry. */
   status(dcmUserId: number): Promise<VaultEntryStatus | null>;
+  /** Resolves if storage answers; throws VaultUnavailableError if not. No rows or audit events. */
+  ping(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -219,6 +221,10 @@ export function createKeyVault(deps: KeyVaultDeps): KeyVault {
         lastUsedAt: row.lastUsedAt,
         expiresAt: new Date(lastActivity(row).getTime() + inactivityMs),
       };
+    },
+
+    async ping() {
+      await guard(() => store.ping());
     },
 
     async close() {
