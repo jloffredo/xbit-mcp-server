@@ -113,3 +113,31 @@ describe("P10: router 404", () => {
     expect(p.dcmRequests).toEqual([]);
   });
 });
+
+describe("P15: concurrency", () => {
+  it("P15: 10 parallel registrations for one new user give one created and nine updated", async () => {
+    const p = await start();
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        p.post(REGISTER, { apiKey: `${KEY_A}-${i}` }),
+      ),
+    );
+
+    const created = results.filter((r) => r.status === 201);
+    const updated = results.filter((r) => r.status === 200);
+    expect(created).toHaveLength(1);
+    expect(updated).toHaveLength(9);
+    expect((created[0]!.body as { status: string }).status).toBe("created");
+    expect(typeof (created[0]!.body as { mcpUrl?: unknown }).mcpUrl).toBe(
+      "string",
+    );
+    for (const r of updated) {
+      expect(r.body).toStrictEqual({
+        status: "updated",
+        dcmUserId: ME_USER.id,
+        username: ME_USER.username,
+      });
+    }
+    expect(await p.vault.status(ME_USER.id)).not.toBeNull();
+  });
+});

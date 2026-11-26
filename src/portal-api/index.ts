@@ -2,7 +2,12 @@ import express, { Router } from "express";
 import type { KeyVault } from "../vault/index.js";
 import { parseBody } from "./body.js";
 import { apiNotFound, portalErrorHandler } from "./errors.js";
-import { registrationRoute } from "./routes.js";
+import {
+  registrationRoute,
+  reissueRoute,
+  revokeRoute,
+  statusRoute,
+} from "./routes.js";
 import { verifyKey } from "./verify-key.js";
 
 export interface PortalApiDeps {
@@ -33,12 +38,15 @@ export function createPortalApiRouter(deps: PortalApiDeps): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const jsonBody = express.json({ limit: "4kb", strict: true });
 
-  router.post(
-    "/v1/registration",
-    jsonBody,
-    parseBody,
-    registrationRoute(routeDeps),
-  );
+  const routes = {
+    "/v1/registration": registrationRoute,
+    "/v1/registration/status": statusRoute,
+    "/v1/registration/reissue": reissueRoute,
+    "/v1/registration/revoke": revokeRoute,
+  };
+  for (const [path, route] of Object.entries(routes)) {
+    router.post(path, jsonBody, parseBody, route(routeDeps));
+  }
 
   router.use(apiNotFound);
   router.use(portalErrorHandler(log));

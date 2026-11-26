@@ -78,7 +78,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
 ## Phase 2: The rest of the contract
 
-- [ ] **Task 3: Status, reissue and revoke, plus concurrent registration** (M)
+- [x] **Task 3: Status, reissue and revoke, plus concurrent registration** (M)
+  - **Result (2026-11-26):** `tests/portal-api/reissue-revoke-status.test.ts` covers P3, P4, P5 and the rejected-key case on all four endpoints, with spies on every vault method. P15 is in `registration.test.ts`; it passed as soon as it was written, because the vault already guarantees one entry per user, and it now pins that at the API level. The four handlers share `withVerifiedUser` (verify, log `dcmUserId`, then one vault call). Unit: 573 passed. `src/http` lines 99%, `src/portal-api` 89% (threshold comes with Task 8).
   - Description:
     - Add `statusRoute`, `reissueRoute` and `revokeRoute` in `routes.ts`, following the spec's Code Style excerpt, and mount them.
     - Timestamps are sent as `toISOString()`. `lastUsedAt` is `null` when the URL was never used.
