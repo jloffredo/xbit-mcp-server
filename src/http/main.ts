@@ -6,8 +6,8 @@ import {
   VaultSchemaError,
   VaultUnavailableError,
 } from "../vault/index.js";
-import { createHttpApp } from "./app.js";
 import { loadHttpConfig } from "./config.js";
+import { createHttpModeApp } from "./http-mode.js";
 import { serve } from "./serve.js";
 
 // The multi-user HTTP server (SPEC-http-transport.md). `node dist/index.js`
@@ -23,7 +23,7 @@ async function main() {
     masterKeys: config.vault.masterKeys,
     inactivityDays: config.vault.inactivityDays,
   });
-  const app = createHttpApp({ vault, dcm: config.dcm, config: config.app });
+  const app = createHttpModeApp({ config, vault });
 
   const running = await serve({ app, vault, ...config.listen }).catch(
     async (err: unknown) => {

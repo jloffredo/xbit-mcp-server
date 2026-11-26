@@ -203,3 +203,69 @@ describe("loadHttpConfig", () => {
     expect(text).not.toContain(CANARY);
   });
 });
+
+describe("loadHttpConfig: portal-api settings (SPEC-portal-api P14)", () => {
+  it("P14: defaults to 10 requests per minute and 5 rejected keys per IP", () => {
+    expect(loadHttpConfig(base).portal).toEqual({
+      rateLimitPerIp: 10,
+      keyRejectLimitPerIp: 5,
+    });
+  });
+
+  it("P14: reads overrides at the edges of their ranges", () => {
+    expect(
+      loadHttpConfig({
+        ...base,
+        PORTAL_RATE_LIMIT_PER_IP: "10000",
+        PORTAL_KEY_REJECT_LIMIT_PER_IP: "1",
+      }).portal,
+    ).toEqual({ rateLimitPerIp: 10000, keyRejectLimitPerIp: 1 });
+  });
+
+  it.each([
+    ["PORTAL_RATE_LIMIT_PER_IP", "0", "must be an integer from 1 to 10000"],
+    ["PORTAL_RATE_LIMIT_PER_IP", "10001", "must be an integer from 1 to 10000"],
+    ["PORTAL_RATE_LIMIT_PER_IP", "1.5", "must be an integer from 1 to 10000"],
+    ["PORTAL_RATE_LIMIT_PER_IP", "", "must be an integer from 1 to 10000"],
+    [
+      "PORTAL_KEY_REJECT_LIMIT_PER_IP",
+      "0",
+      "must be an integer from 1 to 1000",
+    ],
+    [
+      "PORTAL_KEY_REJECT_LIMIT_PER_IP",
+      "1001",
+      "must be an integer from 1 to 1000",
+    ],
+    [
+      "PORTAL_KEY_REJECT_LIMIT_PER_IP",
+      "-1",
+      "must be an integer from 1 to 1000",
+    ],
+  ])("P14: rejects %s=%j with a fixed message", (name, value, message) => {
+    expect(errorText({ ...base, [name]: value })).toContain(
+      `  - ${name} ${message}`,
+    );
+  });
+
+  it("P14: reports portal problems in the same ConfigError as DCM, vault and HTTP problems, without echoing values", () => {
+    const text = errorText({
+      ...base,
+      DCM_BASE_URL: CANARY,
+      VAULT_MASTER_KEYS: CANARY,
+      HTTP_PORT: CANARY,
+      PORTAL_RATE_LIMIT_PER_IP: CANARY,
+      PORTAL_KEY_REJECT_LIMIT_PER_IP: CANARY,
+    });
+    for (const name of [
+      "DCM_BASE_URL",
+      "VAULT_MASTER_KEYS",
+      "HTTP_PORT",
+      "PORTAL_RATE_LIMIT_PER_IP",
+      "PORTAL_KEY_REJECT_LIMIT_PER_IP",
+    ]) {
+      expect(text).toContain(name);
+    }
+    expect(text).not.toContain(CANARY);
+  });
+});

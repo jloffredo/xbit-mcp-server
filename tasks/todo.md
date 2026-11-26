@@ -153,7 +153,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
 ## Phase 3: Wiring and guarantees
 
-- [ ] **Task 7: Config, `main.ts` wiring, MySQL integration test** (M)
+- [x] **Task 7: Config, `main.ts` wiring, MySQL integration test** (M)
+  - **Result (2026-11-26):** `loadHttpConfig` returns `portal: { rateLimitPerIp, keyRejectLimitPerIp }`, validated with the other settings in one `ConfigError` (10 new cases in `tests/http/config.test.ts`). The defaults are a separate `PORTAL_DEFAULTS`, not `HTTP_DEFAULTS`, because tests spread `HTTP_DEFAULTS` into the app's `HttpConfig`, which has no portal fields. Assembly moved into `createHttpModeApp` (`src/http/http-mode.ts`), which `main.ts` calls, so `tests/portal-api/wiring.test.ts` can check the mount and the configured limit without MySQL. `tests/integration/portal-api.mysql.test.ts` runs the full flow and P15 against MySQL through the real process. Mutation check: with `apiRouter` removed from `createHttpModeApp`, both integration tests fail on the transport's 404. Unit: 657 passed. Integration: 118 passed. Build and Prettier clean.
   - Description:
     - In `src/http/config.ts`:
       - `HttpEnvSchema` adds `PORTAL_RATE_LIMIT_PER_IP` (1–10000) and `PORTAL_KEY_REJECT_LIMIT_PER_IP` (1–1000);

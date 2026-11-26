@@ -29,6 +29,15 @@ export interface HttpModeConfig {
   listen: { host: string; port: number };
   dcm: DcmServerConfig;
   vault: VaultConfig;
+  /** portal-api's per-IP limits (SPEC-portal-api P9, P14). */
+  portal: PortalConfig;
+}
+
+export interface PortalConfig {
+  /** `/api` requests per minute per client IP. */
+  rateLimitPerIp: number;
+  /** Rejected keys per 15 minutes per client IP before the IP is blocked. */
+  keyRejectLimitPerIp: number;
 }
 
 /** Defaults from the spec's Configuration table. */
@@ -37,6 +46,12 @@ export const HTTP_DEFAULTS = {
   rateLimitPerToken: 120,
   notFoundLimitPerIp: 20,
 } as const satisfies Partial<HttpConfig>;
+
+/** SPEC-portal-api "Configuration". */
+export const PORTAL_DEFAULTS = {
+  rateLimitPerIp: 10,
+  keyRejectLimitPerIp: 5,
+} as const satisfies PortalConfig;
 
 // Same rules as src/config.ts and src/vault/config.ts: zod, fixed-string
 // messages, no env value ever echoed back.
@@ -142,6 +157,8 @@ const HttpEnvSchema = z.object({
   HTTP_RATE_LIMIT_PER_TOKEN: intInRange(1, 100_000).optional(),
   HTTP_NOT_FOUND_LIMIT_PER_IP: intInRange(1, 100_000).optional(),
   PORTAL_UI_DIR: PortalUiDir.optional(),
+  PORTAL_RATE_LIMIT_PER_IP: intInRange(1, 10_000).optional(),
+  PORTAL_KEY_REJECT_LIMIT_PER_IP: intInRange(1, 1000).optional(),
   // H18: a shared key must never be used in place of a user's key.
   DCM_API_KEY: z
     .undefined({ error: "must not be set in HTTP mode" })
@@ -149,8 +166,8 @@ const HttpEnvSchema = z.object({
 });
 
 /**
- * Loads HTTP mode's whole configuration: DCM (without a key), vault and HTTP
- * settings. Problems from all three are reported in one ConfigError.
+ * Loads HTTP mode's whole configuration: DCM (without a key), vault, HTTP
+ * and portal-api settings. Problems from all three are reported in one ConfigError.
  */
 export function loadHttpConfig(
   env: Record<string, string | undefined> = process.env,
@@ -193,5 +210,11 @@ export function loadHttpConfig(
     listen: { host: e.HTTP_HOST ?? "127.0.0.1", port: e.HTTP_PORT ?? 3000 },
     dcm,
     vault,
+    portal: {
+      rateLimitPerIp:
+        e.PORTAL_RATE_LIMIT_PER_IP ?? PORTAL_DEFAULTS.rateLimitPerIp,
+      keyRejectLimitPerIp:
+        e.PORTAL_KEY_REJECT_LIMIT_PER_IP ?? PORTAL_DEFAULTS.keyRejectLimitPerIp,
+    },
   };
 }
