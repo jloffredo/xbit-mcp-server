@@ -1,6 +1,6 @@
 # xbit-mcp-server
 
-A **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server for the DCM (xbit) digital forensics case management API. It lets Claude and other MCP clients look up cases, evidence, chain of custody, memos, expenses, forensic tools, users and audit logs, and it **cannot change anything** in DCM.
+A **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server for the DCM (xBit) digital forensics case management API. It lets Claude and other MCP clients look up cases, evidence, chain of custody, memos, expenses, forensic tools, users and audit logs, and it **cannot change anything** in DCM.
 
 - 25 curated `xbit_*` tools covering all 50 GET operations of DCM API v1.0.4
 - Every tool is annotated `readOnlyHint: true`. The HTTP client has no method other than `get`, and a test asserts that only `GET` requests are ever issued

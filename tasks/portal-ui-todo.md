@@ -1,0 +1,222 @@
+# Tasks: portal-ui
+
+Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) · Plan: [`portal-ui-plan.md`](portal-ui-plan.md) · Map: [`CAPABILITIES.md`](../CAPABILITIES.md)
+
+**Standard verify for every UI task:** `npm run ui:test`, which runs the typecheck, the tests with coverage, the build and `check:build`. Tasks that touch `src/http/` or the root also run `npm run typecheck && npm test`. Tests are named with the spec's acceptance ids (`U4: …`).
+
+**Shared test helper, from Task 5:** `portal-ui/tests/render-app.tsx` provides `renderApp({ lang?, responses })`. It renders `<App>` with:
+
+- a `fetch` stub that answers from a queue of `{ status, headers?, body? | reject }` and records `{ url, init }`;
+- a clipboard stub;
+- `navigator.language` set to `lang`.
+
+It returns the Testing Library queries, a `user` from `userEvent.setup()`, `calls` and `clipboard`.
+
+---
+
+## Phase 1: Risk first
+
+- [ ] **Task 1: U12. A CSP on UI responses only** (S)
+  - Description:
+    - In `src/http/static-ui.ts`: export `PORTAL_UI_CSP`, the exact header string from U12. `skipReserved` sets it right before calling `express.static`, after the reserved-path check, and `spaFallback` sets it before `sendFile`. A reserved path that falls through to `next()` must not carry it.
+    - In `SPEC-http-transport.md`: H16 gains "UI responses also carry the portal-ui CSP (SPEC-portal-ui U12)", and the `static-ui.ts` line under Project Structure is updated.
+  - Acceptance (**U12**, in `tests/http/portal-mounts.test.ts` with the existing fixture directory):
+    - `GET /`, `GET /assets/a.js` and an SPA-fallback path each carry exactly `PORTAL_UI_CSP`, plus all H12 headers.
+    - `GET /mcp/x`, `GET /api/x`, `/healthz`, `/readyz` and a dotfile 404 carry no `Content-Security-Policy`.
+    - With `PORTAL_UI_DIR` unset, no response carries it.
+  - Verify: `npm test -- tests/http/portal-mounts.test.ts`, then `npm run typecheck && npm test -- --coverage`
+  - Files: `src/http/static-ui.ts`, `tests/http/portal-mounts.test.ts`, `SPEC-http-transport.md`
+  - Depends on: none
+
+- [ ] **Task 2: Scaffold `portal-ui/`, check the build, serve it under the CSP** (M)
+  - Description:
+    - Create `portal-ui/package.json` with these scripts: `dev`, `build`, `typecheck`, `test`, `check:build`, and `ui-test`, which runs all of them in order.
+      - Dependencies: `react` and `react-dom`.
+      - Dev dependencies: `vite`, `@vitejs/plugin-react`, `typescript`, `vitest`, `@vitest/coverage-v8`, `@testing-library/react`, `@testing-library/user-event`, `jsdom`, `@types/react` and `@types/react-dom`.
+      - The `@types/*` packages come with React. If you consider them a new dependency, confirm them with the user before installing.
+    - Create `tsconfig.json` (strict, `noUncheckedIndexedAccess` and `jsx: react-jsx`, as in the root).
+    - `vite.config.ts`:
+      - the React plugin;
+      - `build.modulePreload.polyfill: false`, `assetsInlineLimit: 0` and `cssCodeSplit: false`;
+      - a dev proxy for `/api` to `PORTAL_DEV_API` that rewrites `Host` and `Origin`.
+    - `vitest.config.ts`: jsdom, `tests/setup.ts`, and coverage of at least 90% of lines in `src/**` with `src/main.tsx` excluded.
+    - `index.html`: `<title>xBit MCP portal</title>`, a `<noscript>` notice, `<div id="root">` and one `<script type="module" src="/src/main.tsx">`.
+    - `src/main.tsx`, `src/App.tsx` (a header only for now) and `src/styles.css`.
+    - `scripts/check-build.mjs` (U13): scan `dist/index.html` and `dist/assets/*` with the rules in U13, and exit non-zero listing each file and rule that fails.
+    - The root `package.json` gains `ui:install`, `ui:dev`, `ui:build` and `ui:test`. Add `portal-ui/node_modules` and `portal-ui/dist` to `.gitignore`. Prettier's ignore list skips `portal-ui/dist`.
+  - Acceptance:
+    - `npm run ui:install && npm run ui:test` passes, with one test showing the heading "xBit MCP portal".
+    - `check:build` fails on a hand-made `dist/index.html` that has an inline `<script>` and on one that has a `style=` attribute. Both are covered by a small test of the script against temporary directories.
+    - **Checkpoint A (by hand):**
+      - Run `npm run ui:build`, then `PORTAL_UI_DIR=portal-ui/dist npm run dev:http` (or the compose stack with the directory mounted).
+      - `curl -sI /` shows the U12 header.
+      - The page loads in Chromium and Firefox with no CSP violations in the console.
+  - Verify: the standard verify; `npm run typecheck && npm test` (the root is unchanged apart from its scripts); the Checkpoint A steps
+  - Files: `portal-ui/` (config files, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/styles.css`, `scripts/check-build.mjs`, `tests/setup.ts`, `tests/app.test.tsx`, `tests/check-build.test.ts`), `package.json`, `.gitignore`, `.prettierignore`
+  - Depends on: Task 1 (for Checkpoint A only)
+
+### Checkpoint A
+
+- [ ] The shell page is served with the U12 CSP and shows no violations in two browsers. The test stack (TS, Vitest, jsdom and React) works.
+
+---
+
+## Phase 2: Features
+
+- [ ] **Task 3: `api.ts` and `validate.ts`** (M)
+  - Description:
+    - `isPlausibleKey(s)`: 1–1024 characters, each from `!` to `~` (P7).
+    - `callApi(action, apiKey, fetchFn)`:
+      - It sends a `POST` to the action's path, with `Content-Type: application/json`, the body `JSON.stringify({ apiKey })`, `credentials: "same-origin"` and `cache: "no-store"`.
+      - For a 2xx, it checks the body with the type guard for that action. Each guard copies only the contract's fields.
+      - For an error, it maps `error.code` to a known code, or else falls back to the status (403 → `blocked`, 429 → `rate_limited`, 502/503/504 → `server_error`, other → `unexpected_response`).
+      - A rejected `fetch` → `network`.
+      - It parses `Retry-After` when it's a whole number of seconds.
+      - It never throws.
+  - Acceptance (**U8**, **U9**):
+    - Each action posts to its own path with exactly the body `{"apiKey":"k"}`.
+    - Every portal-api error code maps to itself.
+    - These give their fallback code: a JSON-RPC 403 body, HTML 502, empty 500, non-JSON 200, a 201 with no `mcpUrl` (`unexpected_response`) and a `fetch` rejection (`network`).
+    - `Retry-After: 30` → `30`; `Retry-After: soon` → absent.
+    - A canary string in any response body never appears in the returned value.
+    - A success body with extra fields comes back without them.
+  - Verify: `npm --prefix portal-ui test -- tests/api.test.ts`, then the standard verify
+  - Files: `portal-ui/src/api.ts`, `portal-ui/src/validate.ts`, `portal-ui/tests/api.test.ts`
+  - Depends on: Task 2
+
+- [ ] **Task 4: i18n tables and helpers** (S)
+  - Description:
+    - `i18n/en.ts` and `i18n/es.ts` hold every UI string. That covers:
+      - the header and explanation;
+      - the field label, the show/hide toggle and the button labels;
+      - the confirm dialogs;
+      - every result message;
+      - "Never";
+      - "Copied" and the copy fallback;
+      - an error text for each `UiErrorCode`, with the `Retry-After` variant.
+    - The product name is "xBit MCP portal" in both languages.
+    - `pickLanguage(navigatorLanguage)`, `t(lang, key, vars?)` and `formatDate(lang, iso)`. `formatDate` uses `Intl.DateTimeFormat` with `dateStyle: "medium"`, `timeStyle: "short"` and `timeZoneName: "short"`.
+  - Acceptance (**U11**, the table parts):
+    - `es-AR`, `es` and `ES` → `es`; `en-US`, `fr` and an empty string → `en`.
+    - Both tables have the same keys: `tsc` enforces it, and a test asserts it too.
+    - Every `UiErrorCode` has a non-empty text in both languages.
+    - `formatDate` output includes a time zone.
+  - Verify: `npm --prefix portal-ui test -- tests/i18n.test.ts`, then the standard verify
+  - Files: `portal-ui/src/i18n/en.ts`, `portal-ui/src/i18n/es.ts`, `portal-ui/src/i18n/index.ts`, `portal-ui/tests/i18n.test.ts`
+  - Depends on: Task 2
+
+- [ ] **Task 5: Thin slice: key form, register, the URL shown once, copy** (M)
+  - Description:
+    - `KeyForm`:
+      - a labelled password input, with `autoComplete="off"`, `spellCheck={false}` and no `name`;
+      - a show/hide toggle and the four `type="button"` buttons;
+      - `onSubmit` calls `preventDefault`;
+      - `run()` follows the spec's Code Style excerpt.
+    - `App`: the results reducer and the busy flag, with an "ignore if unmounted" guard.
+    - `ResultPanel` with `aria-live="polite"`, showing errors with `role="alert"`, for the `created` and `updated` results and for errors.
+    - `CopyField`: a read-only input and Copy, using the injected clipboard, showing "Copied" for 2 s (fake timers), with the select-and-hint fallback.
+    - `tests/render-app.tsx` (see the top of this file).
+    - Status, reissue and revoke are wired to `callApi` but show only a placeholder result until Tasks 6 and 7.
+  - Acceptance (**U1**, **U2**, **U7**, **U8**, **U10**):
+    - Register with `" k "` sends `{"apiKey":"k"}` once.
+    - A 201 shows the account line, the URL and the warning.
+    - A 200 `updated` shows the updated text and no URL field, even if a URL was showing before.
+    - An empty or invalid key shows the inline error, sends nothing and empties the field.
+    - A double click while a request is in flight sends one request.
+    - Copy writes exactly the URL. If the clipboard rejects, the field's text is selected and the hint shows.
+    - Unmounting while a request is in flight gives no React warning.
+  - Verify: `npm --prefix portal-ui test -- tests/register.test.tsx tests/copy.test.tsx`, then the standard verify
+  - Files: `portal-ui/src/KeyForm.tsx`, `portal-ui/src/App.tsx`, `portal-ui/src/ResultPanel.tsx`, `portal-ui/src/CopyField.tsx`, `portal-ui/tests/render-app.tsx` (+ `register.test.tsx`, `copy.test.tsx`)
+  - Depends on: Tasks 3 and 4
+
+- [ ] **Task 6: Status** (S)
+  - Description: `ResultPanel` renders `registered: true` with the five labelled timestamps through `formatDate`, `lastUsedAt: null` as "Never", and `registered: false` with its hint.
+  - Acceptance (**U3**): both shapes render. The time-zone label shows. "Never" shows for `null`. No timestamp field is invented when the body leaves one out (a 2xx body missing a field is `unexpected_response`, as in Task 3).
+  - Verify: `npm --prefix portal-ui test -- tests/status.test.tsx`, then the standard verify
+  - Files: `portal-ui/src/ResultPanel.tsx`, `portal-ui/tests/status.test.tsx`
+  - Depends on: Task 5
+
+- [ ] **Task 7: Confirm dialog, reissue and revoke** (M)
+  - Description:
+    - `ConfirmDialog` is a native `<dialog>` opened with `showModal()`. Focus starts on Cancel. Confirm and Cancel are real buttons, and the `cancel` event (Escape) counts as Cancel.
+    - `App` keeps the key in a ref only while the dialog is open, clears it on every close path and returns focus to the button that opened the dialog.
+    - Add the `showModal`/`close` shim to `tests/setup.ts` when jsdom lacks them.
+    - Results: `reissued` reuses `CopyField`; `revoked` shows its message.
+  - Acceptance (**U4**):
+    - Reissue and revoke send nothing until Confirm.
+    - Cancel and Escape send nothing, close the dialog, return focus and leave the field empty.
+    - Confirm sends exactly one request to the right path.
+    - `reissued` shows the new URL and replaces any old one.
+    - A 404 `not_registered` shows its text.
+  - Verify: `npm --prefix portal-ui test -- tests/confirm.test.tsx`, then the standard verify
+  - Files: `portal-ui/src/ConfirmDialog.tsx`, `portal-ui/src/App.tsx`, `portal-ui/src/ResultPanel.tsx`, `portal-ui/tests/setup.ts`, `portal-ui/tests/confirm.test.tsx`
+  - Depends on: Task 5
+
+- [ ] **Task 8: Language toggle** (S)
+  - Description: the header gets a toggle (a `<button>` with `aria-pressed`, or a pair of buttons) that switches the language for the visit. It sets `document.documentElement.lang`, re-renders the current result and an open dialog in the new language, and stores nothing.
+  - Acceptance (**U11**, the rest):
+    - With `navigator.language = "es-AR"`, the first render is Spanish and `<html lang="es">`.
+    - The toggle switches the labels, an open confirm dialog and a shown error or status result, with the dates re-formatted.
+    - The storage spies record no writes.
+  - Verify: `npm --prefix portal-ui test -- tests/i18n.test.tsx`, then the standard verify
+  - Files: `portal-ui/src/App.tsx`, `portal-ui/src/i18n/index.ts`, `portal-ui/tests/i18n.test.tsx`
+  - Depends on: Tasks 5 and 7
+
+### Checkpoint B
+
+- [ ] Run `npm run dev:http` (with the portal-api router mounted if portal-api has reached its Checkpoint A, otherwise skip the live part) and `npm run ui:dev`. Every action works through the proxy in one browser, in both languages. Review with the user before Phase 3.
+
+---
+
+## Phase 3: Guarantees and packaging
+
+- [ ] **Task 9: Key and URL lifetime, accessibility, coverage** (M)
+  - Description:
+    - `tests/key-lifetime.test.tsx` is a table test over each action (register, status, reissue, revoke) × each outcome: success, every error code, a codeless 403, HTML 502, a network reject, an invalid key, and a cancelled confirm (for the two confirm actions).
+    - Spies go on `Storage.prototype.setItem`, a `document.cookie` setter, `console.*`, `history.pushState`/`replaceState` and `location.assign`.
+    - `tests/a11y.test.tsx` covers:
+      - every input found by its label;
+      - the busy state reported through `aria-busy` or the disabled state;
+      - the live region and the alert role;
+      - a full keyboard-only flow (Tab to the field, type, Tab to a button, Enter, then a confirm dialog with Escape).
+  - Acceptance (**U5**, **U6**, **U14**):
+    - After each case, the key's canary appears only in the one recorded request body. It's absent from `document.body.innerHTML`, the input's value, every spy and the `fetch` stub's other fields.
+    - The `mcpUrl` canary is absent from every spy.
+    - Mutation checks (made by hand, then reverted, with the result noted here): removing `setKey("")` from `finally` fails the test; adding `console.log(key)` fails it.
+    - Coverage of `portal-ui/src/**` is at least 90% of lines.
+  - Verify: the standard verify with coverage
+  - Files: `portal-ui/tests/key-lifetime.test.tsx`, `portal-ui/tests/a11y.test.tsx`, plus small fixes in `portal-ui/src/*` if they're needed
+  - Depends on: Tasks 6–8
+
+- [ ] **Task 10: Image, compose, README** (M)
+  - Description:
+    - `Dockerfile`: a `ui-build` stage (`node:22-alpine`, `npm ci` and `npm run build` in `portal-ui/`).
+    - The runtime stage gets `COPY --from=ui-build /app/portal-ui/dist /app/portal-ui` and `ENV PORTAL_UI_DIR=/app/portal-ui`.
+    - `.dockerignore` allows `portal-ui/`, but excludes `portal-ui/node_modules` and `portal-ui/dist`.
+    - `deploy/compose.yaml` changes only if something there overrides `PORTAL_UI_DIR`.
+    - The README gets a "Portal" section: what users do (in English, with a note that the UI is also in Spanish), `ui:dev`, `ui:build`, and the image serving it at `/`.
+    - In `CAPABILITIES.md`, the `portal-ui` row says "built".
+  - Acceptance (**U15**):
+    - `docker compose -f deploy/compose.yaml up --build` serves `/` with the U12 CSP and the page loads.
+    - `curl /api/v1/registration` with a bad key gets the portal-api 401 JSON.
+    - `/mcp/<bad token>` is unchanged (404).
+    - `/healthz` is OK.
+    - The server image still runs stdio and the vault commands, as before.
+  - Verify: `npm run build && npm run typecheck && npm test && npm run test:integration`, `npm run ui:test`, and the compose steps above
+  - Files: `Dockerfile`, `.dockerignore`, `README.md`, `CAPABILITIES.md`, optionally `deploy/compose.yaml`
+  - Depends on: Tasks 1, 2 and 9, and portal-api Checkpoint: Complete
+
+- [ ] **Task 11: Manual smoke and final review** (S)
+  - Description:
+    - Ask the user for that day's DCM sandbox key (it resets daily).
+    - Run Success Criterion 5 on the compose stack in Firefox and Chromium, and record each step's result here.
+    - Check the contrast once (U14).
+    - Run a code review of the module diff.
+  - Acceptance: every step of Success Criterion 5 passes. The key is never pasted anywhere but the page. Findings are fixed or recorded with the user's decision.
+  - Verify: the recorded smoke results; `npm run ui:test`; `npm test`; `npm run test:integration`
+  - Files: `tasks/portal-ui-todo.md`, plus fixes if any are needed
+  - Depends on: Task 10
+
+### Checkpoint: Complete
+
+- [ ] All of the spec's Success Criteria are met, and the user has reviewed the result.

@@ -5,7 +5,7 @@ Source API: `dcm-api-v1-openapi.yaml` (DCM API v1.0.4, OpenAPI 3.0.0). This was 
 
 ## Assumptions
 
-1. The server wraps the **DCM API** (digital forensics case management) described in the DCM OpenAPI file (design input only; see Appendix A). "xbit" is the product/vendor name; DCM is that product's API.
+1. The server wraps the **DCM API** (digital forensics case management) described in the DCM OpenAPI file (design input only; see Appendix A). "xBit" is the product/vendor name; DCM is that product's API.
 2. **v1 is read-only.** Only GET operations are exposed; no POST/PUT/DELETE code ships, not even behind a flag.
 3. One server instance = one DCM deployment + one API key, set through env vars in the MCP client config.
 4. The `Filters` query object (`ApiFilterParams`) is sent as plain query keys, e.g. `?start=0&length=10&sort-by=id&sort-direction=asc`. _(Confirmed.)_
