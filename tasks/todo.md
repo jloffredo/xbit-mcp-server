@@ -93,11 +93,12 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
   - Files: `src/portal-api/{routes,index}.ts`, `tests/portal-api/{reissue-revoke-status,registration}.test.ts`
   - Depends on: 2
 
-- [ ] **Task 4: Body rules, key placement, 404/405/`OPTIONS`** (M)
+- [x] **Task 4: Body rules, key placement, 404/405/`OPTIONS`** (M)
+  - **Result (2026-11-26):** `tests/portal-api/input.test.ts` has 53 cases for P7, P8 and the 405/404 rules. Changed from the plan: the JSON parser runs with `strict: false`. With `strict: true`, a body of `null` or `5` got `malformed_json`, but P7 lists both as `invalid_request`, and they are valid JSON. The schema still rejects every non-object. The spec's Request flow line is updated to match. Also added: PATCH among the 405 cases, and 404 for a trailing slash, a different case, an extra segment and `/api/v2`. Unit: 626 passed. `src/http` lines 99%, `src/portal-api` 94%.
   - Description:
     - Write `src/portal-api/body.ts`:
       - `requireJson`, which accepts `application/json` with an optional charset and otherwise gives 415;
-      - `jsonBody = express.json({ limit: "4kb", strict: true, type: "application/json" })`;
+      - `jsonBody = express.json({ limit: "4kb", strict: false, type: "application/json" })` (`strict: false`: see the result below);
       - `parseBody`, a zod `strictObject({ apiKey })` with trimming and a `^[!-~]{1,1024}$` check after the trim. It stores the value in `res.locals.apiKey`. On failure it gives 400 `invalid_request` and never forwards zod's issues.
     - `methodNotAllowed` sends 405 with `Allow: POST` and covers `OPTIONS`.
   - Acceptance:

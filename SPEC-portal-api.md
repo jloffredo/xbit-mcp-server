@@ -107,7 +107,7 @@ There's one exception to this contract. A request with a foreign `Host` or `Orig
 
 1. `perIp.take(ip)` → 429. Then `rejected.check(ip)` → 429.
 2. Route match: an unknown path → 404 `not_found`; a known path with the wrong method → 405.
-3. `requireJson` (portal version) → 415. Then `express.json({ limit: "4kb", strict: true })` → 413 or 400 `malformed_json`. Then `parseBody` → 400 `invalid_request`.
+3. `requireJson` (portal version) → 415. Then `express.json({ limit: "4kb", strict: false })` → 413 or 400 `malformed_json`. (`strict: false` lets valid non-object JSON such as `null` reach the schema, which gives `invalid_request` as P7 requires; changed in Task 4, 2026-11-26.) Then `parseBody` → 400 `invalid_request`.
 4. `verifyKey(apiKey)` → `{ dcmUserId, username }`, or 401 (after `rejected.take(ip)`), 403 or 502.
 5. `setLogFields(res, { dcmUserId })`.
 6. The vault call for this endpoint → 404 `not_registered`, 503 or 500.

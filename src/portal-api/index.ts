@@ -1,7 +1,11 @@
-import express, { Router } from "express";
+import { Router } from "express";
 import type { KeyVault } from "../vault/index.js";
-import { parseBody } from "./body.js";
-import { apiNotFound, portalErrorHandler } from "./errors.js";
+import { jsonBody, parseBody, requireJson } from "./body.js";
+import {
+  apiMethodNotAllowed,
+  apiNotFound,
+  portalErrorHandler,
+} from "./errors.js";
 import {
   registrationRoute,
   reissueRoute,
@@ -36,7 +40,6 @@ export function createPortalApiRouter(deps: PortalApiDeps): Router {
 
   // Exact paths: `/v1/registration/` and `/v1/Registration` are 404s.
   const router = Router({ caseSensitive: true, strict: true });
-  const jsonBody = express.json({ limit: "4kb", strict: true });
 
   const routes = {
     "/v1/registration": registrationRoute,
@@ -45,7 +48,10 @@ export function createPortalApiRouter(deps: PortalApiDeps): Router {
     "/v1/registration/revoke": revokeRoute,
   };
   for (const [path, route] of Object.entries(routes)) {
-    router.post(path, jsonBody, parseBody, route(routeDeps));
+    router
+      .route(path)
+      .post(requireJson, jsonBody, parseBody, route(routeDeps))
+      .all(apiMethodNotAllowed);
   }
 
   router.use(apiNotFound);

@@ -82,6 +82,13 @@ export function sendOk(res: Response, status: 200 | 201, body: object): void {
   res.status(status).json(body);
 }
 
+/**
+ * Any method but POST on the four paths, OPTIONS included: a cross-origin
+ * JSON preflight always fails (P11).
+ */
+export const apiMethodNotAllowed: RequestHandler = (_req, res) =>
+  sendPortalError(res, "method_not_allowed", { Allow: "POST" });
+
 /** The router's own 404, so `/api/*` never gets the JSON-RPC one. */
 export const apiNotFound: RequestHandler = (_req, res) =>
   sendPortalError(res, "not_found");
