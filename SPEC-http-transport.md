@@ -237,6 +237,10 @@ export function mcpRoute(deps: McpRouteDeps): RequestHandler {
 4. **Readiness probe:** add `/readyz` now, backed by a new `KeyVault.ping()` (H15).
 5. **Token transport:** the path only. `/mcp` never accepts a token from `Authorization`, the query string, a cookie or the body (H19). Proxy log redaction stays a documented deployment requirement.
 
+## Known Behavior
+
+- **`/mcp` matches any case.** Express's routing ignores case by default, so `POST /MCP/<token>` (or `/Mcp/...`) is served exactly like `/mcp/<token>`: the token is checked the same way, every H3/H19 rule applies, and nothing leaks. The request log's `routeTemplate` is case-sensitive, so such a request is logged with `route: "*"` instead of `/mcp/:token`. Harmless, and left as is. Found during portal-api Task 6, 2026-11-26. portal-api handles the same Express behavior on `/api` by answering 404 unless the prefix is exactly `/api` (SPEC-portal-api P12).
+
 ## Open Questions
 
 None.
