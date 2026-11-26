@@ -16,7 +16,8 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 ## Phase 1: Risk first
 
-- [ ] **Task 1: U12. A CSP on UI responses only** (S)
+- [x] **Task 1: U12. A CSP on UI responses only** (S)
+  - **Result (2026-11-26):** `PORTAL_UI_CSP` is exported from `src/http/static-ui.ts` and checked against the spec's string, word for word. `skipReserved` sets it before `express.static` and removes it again if no file is found, so a dotfile, a missing asset or a non-HTML request that ends in the transport's 404 doesn't carry it. Running the tests first caught that `/.env` would otherwise have kept it. `spaFallback` sets it before `sendFile`. Note: a request with no `Accept` header for a missing file (`/missing.js`) gets `index.html` through the SPA fallback, as before Task 1, so it carries the CSP. That's correct, since it is a UI response. 4 new tests in `tests/http/portal-mounts.test.ts`. Mutation check: dropping the `removeHeader` fails the 404 case. H16 and Project Structure in `SPEC-http-transport.md` are updated. Unit: 687 passed. `src/http` lines 99.3%.
   - Description:
     - In `src/http/static-ui.ts`: export `PORTAL_UI_CSP`, the exact header string from U12. `skipReserved` sets it right before calling `express.static`, after the reserved-path check, and `spaFallback` sets it before `sendFile`. A reserved path that falls through to `next()` must not carry it.
     - In `SPEC-http-transport.md`: H16 gains "UI responses also carry the portal-ui CSP (SPEC-portal-ui U12)", and the `static-ui.ts` line under Project Structure is updated.

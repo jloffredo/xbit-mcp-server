@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Router } from "express";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { PORTAL_UI_CSP } from "../../src/http/static-ui.js";
 import { rawRequest, register, startApp } from "./helpers.js";
 
 const INDEX = "<!doctype html><title>portal</title>";
@@ -153,5 +154,68 @@ describe("H16: static portal UI", () => {
     const res = await get("/assets");
     expect(res.status).not.toBe(301);
     expect(res.headers.location).toBeUndefined();
+  });
+});
+
+// SPEC-portal-ui.md U12, word for word.
+const U12_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+describe("U12: CSP on UI responses only", () => {
+  it("PORTAL_UI_CSP is the spec's header value", () => {
+    expect(PORTAL_UI_CSP).toBe(U12_CSP);
+  });
+
+  it("files, / and the SPA fallback carry exactly the CSP, plus H12's headers", async () => {
+    app = await startApp({ config: { portalUiDir: uiDir } });
+    const cases: Array<[string, Record<string, string>]> = [
+      ["/", html],
+      ["/assets/a.js", {}],
+      ["/some/route", html],
+    ];
+    for (const [path, headers] of cases) {
+      const res = await get(path, headers);
+      expect(res.status, path).toBe(200);
+      expect(res.headers["content-security-policy"], path).toBe(U12_CSP);
+      expect(res.headers["cache-control"], path).toBe("no-store");
+      expect(res.headers["referrer-policy"], path).toBe("no-referrer");
+      expect(res.headers["x-content-type-options"], path).toBe("nosniff");
+      expect(res.headers["x-powered-by"], path).toBeUndefined();
+    }
+  });
+
+  it("reserved paths, health checks, dotfiles and other 404s carry no CSP", async () => {
+    app = await startApp({ config: { portalUiDir: uiDir } });
+    const cases: Array<[string, Record<string, string>]> = [
+      ["/mcp/x", html],
+      ["/api/x", html],
+      ["/healthz", {}],
+      ["/readyz", {}],
+      ["/.env", {}],
+      ["/.env", html],
+      ["/missing.js", { accept: "application/javascript" }],
+      ["/some/route", { accept: "application/json" }],
+    ];
+    for (const [path, headers] of cases) {
+      const res = await get(path, headers);
+      expect(
+        res.headers["content-security-policy"],
+        `${path} ${JSON.stringify(headers)}`,
+      ).toBeUndefined();
+    }
+  });
+
+  it("without PORTAL_UI_DIR, no response carries it", async () => {
+    app = await startApp();
+    for (const path of [
+      "/",
+      "/assets/a.js",
+      "/some/route",
+      "/healthz",
+      "/mcp/x",
+    ]) {
+      const res = await get(path, html);
+      expect(res.headers["content-security-policy"], path).toBeUndefined();
+    }
   });
 });
