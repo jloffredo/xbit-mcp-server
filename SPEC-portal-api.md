@@ -1,6 +1,6 @@
 # Spec: portal-api
 
-Module `portal-api` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-25**. Plan: [`tasks/plan.md`](tasks/plan.md). It depends on `key-vault` (done) and uses `upsertKey`, `reissueToken`, `revoke` and `status`. It plugs into `http-transport` (built) through `createHttpApp({ apiRouter })`. `portal-ui` depends on this spec's request and response contract only.
+Module `portal-api` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-25**. Plan (done, archived): [`tasks/archive/portal-api-plan.md`](tasks/archive/portal-api-plan.md). It depends on `key-vault` (done) and uses `upsertKey`, `reissueToken`, `revoke` and `status`. It plugs into `http-transport` (built) through `createHttpApp({ apiRouter })`. `portal-ui` depends on this spec's request and response contract only.
 
 ## Assumptions
 
