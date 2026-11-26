@@ -76,18 +76,21 @@ function bodyParserType(err: unknown): unknown {
     : undefined;
 }
 
+/** The one log event for a vault integrity failure; shared with portal-api. */
+export function logVaultIntegrityFailure(log: (line: string) => void): void {
+  log(
+    JSON.stringify({
+      time: new Date().toISOString(),
+      level: "error",
+      event: "vault_integrity_failure",
+    }),
+  );
+}
+
 /** The app's last handler. Express's default one (which prints stacks and paths) never runs. */
 export function errorHandler(log: (line: string) => void): ErrorRequestHandler {
   return (err: unknown, _req, res, _next) => {
-    if (err instanceof VaultIntegrityError) {
-      log(
-        JSON.stringify({
-          time: new Date().toISOString(),
-          level: "error",
-          event: "vault_integrity_failure",
-        }),
-      );
-    }
+    if (err instanceof VaultIntegrityError) logVaultIntegrityFailure(log);
     if (res.headersSent) {
       res.destroy();
       return;

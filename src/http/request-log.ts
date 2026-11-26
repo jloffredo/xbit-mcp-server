@@ -6,11 +6,22 @@ export function clientIp(req: { ip?: string | undefined }): string {
 }
 
 /** Set by the MCP route once a token has resolved (H13). */
-export interface ResolvedLogFields {
+export interface McpLogFields {
   dcmUserId: number;
   rpcMethod: string;
   tool?: string;
 }
+
+/**
+ * Set by portal-api (SPEC-portal-api P12): the error code or "ok", and the
+ * user once the key is verified. Never the key, the token or the username.
+ */
+export interface ApiLogFields {
+  dcmUserId?: number;
+  apiOutcome?: string;
+}
+
+export type ResolvedLogFields = McpLogFields | ApiLogFields;
 
 // JSON-RPC methods are client-controlled text. Only names on this list are
 // logged as themselves; anything else (a pasted token, say) becomes "other".
@@ -34,9 +45,7 @@ const KNOWN_RPC_METHODS = new Set([
 const TOOL_NAME = /^xbit_[a-z_]{1,60}$/;
 
 /** What a JSON-RPC body asked for, reduced to fixed or catalogue names. */
-export function rpcSummary(
-  body: unknown,
-): Omit<ResolvedLogFields, "dcmUserId"> {
+export function rpcSummary(body: unknown): Omit<McpLogFields, "dcmUserId"> {
   if (Array.isArray(body)) return { rpcMethod: "batch" };
   if (typeof body !== "object" || body === null) return { rpcMethod: "other" };
   const { method, params } = body as { method?: unknown; params?: unknown };
@@ -65,9 +74,17 @@ export function routeTemplate(path: string): string {
 
 export function setResolvedLogFields(
   res: Response,
-  fields: ResolvedLogFields,
+  fields: McpLogFields,
 ): void {
   res.locals.resolvedLogFields = fields;
+}
+
+/** portal-api's fields, merged into what is already set for this request. */
+export function setApiLogFields(res: Response, patch: ApiLogFields): void {
+  res.locals.resolvedLogFields = {
+    ...(res.locals.resolvedLogFields as ApiLogFields | undefined),
+    ...patch,
+  };
 }
 
 /** H13: one JSON line per request, written when the response finishes or closes. */

@@ -40,7 +40,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
   - Files: `src/portal-api/verify-key.ts`, `src/portal-api/errors.ts`, `tests/portal-api/verify-key.test.ts`, `SPEC-portal-api.md`
   - Depends on: none
 
-- [ ] **Task 2: Thin slice: router, `POST /api/v1/registration`, error table, log-field seam** (M)
+- [x] **Task 2: Thin slice: router, `POST /api/v1/registration`, error table, log-field seam** (M)
+  - **Result (2026-11-26):** `tests/portal-api/registration.test.ts` covers P1 (a real SDK client lists 25 tools and `xbit_whoami` reaches DCM with the registered key), P2, the 401 with the vault spy, and the portal 404. A minimal `parseBody` lives in `src/portal-api/body.ts` (its planned home; Task 4 completes it). The transport's `vault_integrity_failure` line is now `logVaultIntegrityFailure` in `src/http/errors.ts`, shared by both error handlers. The router is `caseSensitive` and `strict`, so only the exact paths match. The DCM stub's responder may now be async and gets `init.signal`. Unit: 563 passed. Integration: 116 passed. `src/http` lines 99%.
   - Description:
     - In `src/portal-api/errors.ts`:
       - the full `PORTAL_ERRORS` table, copied word for word from the spec;
@@ -69,9 +70,9 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
 ### Checkpoint A
 
-- [ ] Standard verify green
-- [ ] A key registered through `POST /api/v1/registration` gives an `mcpUrl` that a real MCP client can use
-- [ ] Commit
+- [x] Standard verify green
+- [x] A key registered through `POST /api/v1/registration` gives an `mcpUrl` that a real MCP client can use
+- [x] Commit
 
 ---
 

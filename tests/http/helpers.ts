@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer as createHttpServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Router } from "express";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createHttpApp, type HttpAppDeps } from "../../src/http/app.js";
@@ -17,8 +18,14 @@ export interface DcmRequest {
   apiKey: string | null;
 }
 
-/** Answers a DCM request; return undefined to fall back to `{}`. */
-export type DcmResponder = (request: DcmRequest) => Response | undefined;
+/**
+ * Answers a DCM request; return undefined to fall back to `{}`. It may be
+ * async, and gets the request's abort signal so it can model a hang.
+ */
+export type DcmResponder = (
+  request: DcmRequest,
+  signal?: AbortSignal,
+) => Response | undefined | Promise<Response | undefined>;
 
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -37,7 +44,9 @@ export function createDcmStub(responder: DcmResponder = () => undefined) {
       apiKey: new Headers(init?.headers).get("api-key"),
     };
     requests.push(request);
-    return responder(request) ?? jsonResponse({});
+    return (
+      (await responder(request, init?.signal ?? undefined)) ?? jsonResponse({})
+    );
   };
   return { fetch, requests };
 }
@@ -62,9 +71,19 @@ export async function register(
   return result.token;
 }
 
+/** What a test's portal router can be built from, once the port is bound. */
+export interface ApiRouterContext {
+  publicBaseUrl: string;
+  vault: KeyVault;
+  dcmFetch: typeof fetch;
+  now: () => number;
+}
+
 export interface StartAppOptions extends Partial<Omit<HttpAppDeps, "config">> {
   dcmResponder?: DcmResponder;
   config?: Partial<HttpConfig>;
+  /** Builds `apiRouter` with the bound URL and the same vault, DCM stub and clock; wins over `apiRouter`. */
+  makeApiRouter?: (ctx: ApiRouterContext) => Router;
 }
 
 /**
@@ -73,7 +92,7 @@ export interface StartAppOptions extends Partial<Omit<HttpAppDeps, "config">> {
  * can't override `Host`, and the Host guard (H7) checks it against that URL.
  */
 export async function startApp(options: StartAppOptions = {}) {
-  const { dcmResponder, config, ...overrides } = options;
+  const { dcmResponder, config, makeApiRouter, ...overrides } = options;
   const server = createHttpServer();
   server.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -83,12 +102,19 @@ export async function startApp(options: StartAppOptions = {}) {
   const vault = createMemoryVault();
   const dcm = createDcmStub(dcmResponder);
   const logs: string[] = [];
+  const apiRouter = makeApiRouter?.({
+    publicBaseUrl: url,
+    vault,
+    dcmFetch: dcm.fetch,
+    now: overrides.now ?? Date.now,
+  });
   const app = createHttpApp({
     vault,
     log: (line) => logs.push(line),
     dcm: { baseUrl: DCM_BASE_URL, timeoutMs: 1000, fetch: dcm.fetch },
     config: { ...HTTP_DEFAULTS, publicBaseUrl: url, ...config },
     ...overrides,
+    ...(apiRouter && { apiRouter }),
   });
   server.on("request", app);
 
