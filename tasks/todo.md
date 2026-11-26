@@ -113,7 +113,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
   - Files: `src/portal-api/{body,index,errors}.ts`, `tests/portal-api/input.test.ts`
   - Depends on: 2 (run after 3: both edit `index.ts`)
 
-- [ ] **Task 5: Rate limits** (S)
+- [x] **Task 5: Rate limits** (S)
+  - **Result (2026-11-26):** `tests/portal-api/limits.test.ts` covers P9 with the fake clock: the 11th request gets 429 with `Retry-After: 60` and then `30` after 30 s, 404s and 405s count, and the window resets. The 6th rejected key gets 429 (not 401), after which a valid key from the same IP is blocked without a DCM call for 15 minutes, while another IP still registers. Valid keys and DCM 502s never count. Without trust proxy, a spoofed `X-Forwarded-For` doesn't get around the limit. The limits are a required `limits` dep of the router; Task 7 feeds them from config. Unit: 631 passed. `src/portal-api` lines 95%.
   - Description:
     - Write `src/portal-api/limits.ts`. Each router gets two `createFixedWindowLimiter` instances: per-IP requests (60 s) and rejected keys (15 minutes).
     - Its middleware runs first in the router and does `perIp.take`, then `rejected.check`.

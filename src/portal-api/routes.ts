@@ -1,7 +1,9 @@
 import type { RequestHandler, Response } from "express";
-import { setApiLogFields } from "../http/request-log.js";
+import { clientIp, setApiLogFields } from "../http/request-log.js";
+import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import type { KeyVault } from "../vault/index.js";
-import { sendOk, sendPortalError } from "./errors.js";
+import { PortalError, sendOk, sendPortalError } from "./errors.js";
+import { sendRateLimited } from "./limits.js";
 import type { VerifiedUser } from "./verify-key.js";
 
 export interface RouteDeps {
@@ -9,6 +11,8 @@ export interface RouteDeps {
   verifyKey: (apiKey: string) => Promise<VerifiedUser>;
   vault: Pick<KeyVault, "upsertKey" | "reissueToken" | "revoke" | "status">;
   publicBaseUrl: string;
+  /** Counts DCM 401/403 answers per client IP (P9). */
+  rejected: FixedWindowLimiter;
 }
 
 type UserHandler = (
@@ -25,13 +29,22 @@ function withVerifiedUser(
   deps: RouteDeps,
   handle: UserHandler,
 ): RequestHandler {
-  return async (_req, res, next) => {
+  return async (req, res, next) => {
     try {
       const apiKey = res.locals.apiKey as string; // set by parseBody
       const user = await deps.verifyKey(apiKey);
       setApiLogFields(res, { dcmUserId: user.dcmUserId });
       await handle(user, apiKey, res);
     } catch (err) {
+      // P9: a key DCM rejected counts against this IP; the one that goes
+      // over the limit already gets 429.
+      if (err instanceof PortalError && err.code === "key_rejected") {
+        const limit = deps.rejected.take(clientIp(req));
+        if (limit.limited) {
+          sendRateLimited(res, limit);
+          return;
+        }
+      }
       next(err); // portalErrorHandler: PortalError / Vault* → fixed bodies
     }
   };

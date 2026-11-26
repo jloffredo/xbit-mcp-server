@@ -13,15 +13,22 @@ import {
   statusRoute,
 } from "./routes.js";
 import { verifyKey } from "./verify-key.js";
+import {
+  createPortalLimiters,
+  limitsGate,
+  type PortalLimits,
+} from "./limits.js";
 
 export interface PortalApiDeps {
   vault: Pick<KeyVault, "upsertKey" | "reissueToken" | "revoke" | "status">;
   dcm: { baseUrl: string; timeoutMs: number; fetch?: typeof fetch };
   /** Builds mcpUrl. */
   publicBaseUrl: string;
+  /** P9: per-IP request and rejected-key limits. */
+  limits: PortalLimits;
   /** Where the vault_integrity_failure event goes. Default: stdout. */
   log?: (line: string) => void;
-  /** Clock for the limiter windows (Task 5). Default: Date.now. */
+  /** Clock for the limiter windows. Default: Date.now. */
   now?: () => number;
 }
 
@@ -32,14 +39,17 @@ export interface PortalApiDeps {
  */
 export function createPortalApiRouter(deps: PortalApiDeps): Router {
   const log = deps.log ?? ((line) => void process.stdout.write(`${line}\n`));
+  const limiters = createPortalLimiters(deps.limits, deps.now);
   const routeDeps = {
     verifyKey: (apiKey: string) => verifyKey(deps.dcm, apiKey),
     vault: deps.vault,
     publicBaseUrl: deps.publicBaseUrl,
+    rejected: limiters.rejected,
   };
 
   // Exact paths: `/v1/registration/` and `/v1/Registration` are 404s.
   const router = Router({ caseSensitive: true, strict: true });
+  router.use(limitsGate(limiters)); // P9: before route matching and parsing
 
   const routes = {
     "/v1/registration": registrationRoute,

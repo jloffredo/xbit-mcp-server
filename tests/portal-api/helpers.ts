@@ -36,7 +36,13 @@ export interface PortalResponse {
  * a DCM stub and a fake clock. `/api/v1/me` answers with `setMe`'s responder
  * (default: ME_USER in the sandbox envelope); every other DCM path gets `{}`.
  */
-export async function startPortal(overrides: StartAppOptions = {}) {
+export interface StartPortalOptions extends StartAppOptions {
+  /** P9 limits; default 10 requests/min and 5 rejected keys/15 min per IP. */
+  limits?: Partial<{ perIp: number; keyRejectPerIp: number }>;
+}
+
+export async function startPortal(options: StartPortalOptions = {}) {
+  const { limits, ...overrides } = options;
   let clock = 0;
   const now = () => clock;
   let me: DcmResponder = () => meResponse();
@@ -50,6 +56,7 @@ export async function startPortal(overrides: StartAppOptions = {}) {
         vault: ctx.vault,
         dcm: { baseUrl: DCM_BASE_URL, timeoutMs: 200, fetch: ctx.dcmFetch },
         publicBaseUrl: ctx.publicBaseUrl,
+        limits: { perIp: 10, keyRejectPerIp: 5, ...limits },
         log: (line) => app.logs.push(line),
         now: ctx.now,
       }),
