@@ -14,7 +14,7 @@ Module `portal-api` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABI
 5. **The token goes out only in an `mcpUrl` field,** and only in the response to the request that created it (register or reissue). It's never shown again, which matches the vault ("returned only when the entry is created").
 6. **The identity returned is `dcmUserId` and `username` only.** Nothing else from `/me` is passed on, stored or logged. The UI shows the username so the user can confirm the right account. _(Decided 2026-11-25.)_
 7. **A key for an inactive account is rejected.** If `/me` returns `active: false`, nothing is stored. DCM probably rejects such keys itself; this is a second check.
-8. **The `/me` response shape is checked at runtime.** The OpenAPI file describes `UserResponse` at the top level, but the v1 tools showed a `success` field in the sandbox's real response. The parser accepts either `UserResponse` itself or `{ data: UserResponse }`, and Task 1 of the plan confirms which one against the sandbox. Anything else counts as a DCM failure, never as a valid user.
+8. **The `/me` response shape is checked at runtime.** The OpenAPI file describes `UserResponse` at the top level, but the v1 tools showed a `success` field in the sandbox's real response. The parser accepts either `UserResponse` itself or `{ data: UserResponse }`, and Task 1 of the plan confirms which one against the sandbox. Anything else counts as a DCM failure, never as a valid user. _(Confirmed 2026-11-26 against the sandbox: a 200 with `{ success, message, data }`, where `data` holds an integer `id`, a string `username`, a boolean `active` and the other `UserResponse` fields plus `is_active_directory`. Both shapes stay accepted.)_
 9. **Rate limits are per process and in memory,** like `http-transport` (its assumption 8). The limit on keys DCM rejects exists to stop anyone using the portal to guess DCM keys. _(Defaults decided 2026-11-25.)_
 10. **No new dependencies, and no schema change.** Express, zod and the vault cover everything. The vault already writes the audit events, so this module adds no audit table and records no IP addresses or user agents. Recording those would be a schema change, and the key-vault spec makes that an ask-first item.
 
@@ -256,7 +256,8 @@ export function reissueRoute(deps: RouteDeps): RequestHandler {
 4. **Rate limits:** 10 requests per minute per IP. Past 5 rejected keys per 15 minutes per IP, that IP is blocked until the window ends.
 5. **Inactive accounts:** 403 `account_inactive`, and nothing is stored (accepted with the spec, 2026-11-25).
 6. **Status for an unregistered user:** **200** `registered: false`. Reissue and revoke return 404 (accepted with the spec, 2026-11-25).
+7. **`/me` response shape:** the sandbox returns the `{ data: UserResponse }` envelope (checked 2026-11-26; assumption 8).
 
 ## Open Questions
 
-1. **`/me` response shape (assumption 8):** Task 1 checks it against the sandbox. No decision needed unless it's neither shape.
+None.

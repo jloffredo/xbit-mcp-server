@@ -17,7 +17,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
 ## Phase 1: Risk first
 
-- [ ] **Task 1: Confirm the `/me` shape against the sandbox, and `verifyKey`** (S)
+- [x] **Task 1: Confirm the `/me` shape against the sandbox, and `verifyKey`** (S)
+  - **Result (2026-11-26):** the sandbox answers 200 with top-level keys `success`, `message`, `data`. `data` holds `id` (integer), `email`, `username` (string), `first_name`, `last_name`, `agency_id`, `role_id`, `active` (boolean) and `is_active_directory`. That's the `data` envelope, which `verifyKey` already accepts; no code change. 23 tests in `tests/portal-api/verify-key.test.ts`; `npm run typecheck && npm test` green (559 tests).
   - Description:
     - **Live check:** a throwaway script in the scratchpad, never in the repo, calls `GET {DCM_BASE_URL}/api/v1/me` with the key from `deploy/.env`. That's only valid on 2026-11-25; on any other day, ask the user for that day's key first.
       - It prints only the structure: the top-level keys, whether there's a `data` envelope, and the types of `id`, `username` and `active`. It prints no values except `id`.

@@ -132,4 +132,4 @@ Full details for each task (description, acceptance, verification, files) are in
 
 ## Open Questions
 
-None. The `/me` shape is answered by Task 1.
+None. Task 1 confirmed the `/me` shape on 2026-11-26: the sandbox uses the `{ data: UserResponse }` envelope.
