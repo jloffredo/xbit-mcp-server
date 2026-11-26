@@ -129,7 +129,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
   - Files: `src/portal-api/{limits,index,routes}.ts`, `tests/portal-api/limits.test.ts`
   - Depends on: 4
 
-- [ ] **Task 6: Request log fields** (S)
+- [x] **Task 6: Request log fields** (S)
+  - **Result (2026-11-26):** `tests/portal-api/request-log.test.ts` drives 15 requests (each outcome, the path variants, a key in the query) and checks each one's single log line, and that no line holds a key, a token, the username or other `/me` fields, or DCM's error body. `routeTemplate` maps the four exact paths to themselves (13 new cases in `tests/http/request-log.test.ts`; H13's existing tests unchanged). **Found and fixed:** Express's `/api` mount ignores case and strips the prefix, so `POST /API/v1/registration` registered (201). The router now gives 404 `not_found` unless `req.baseUrl` is exactly `/api`, and `routeTemplate` logs any-case `/api` paths as `/api/*`. The case variants are added to `input.test.ts`. Unit: 645 passed.
   - Description:
     - `routeTemplate` maps the four exact paths to themselves. Anything else under `/api` stays `/api/*`, including trailing slashes, case variants and extra segments.
     - Handlers call `setApiLogFields(res, { dcmUserId })` right after `verifyKey` succeeds.
@@ -144,9 +145,9 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
 ### Checkpoint B
 
-- [ ] Standard verify green
-- [ ] P1–P9, P12 and P15 each have a named passing test
-- [ ] Commit, then review with the user before Phase 3
+- [x] Standard verify green
+- [x] P1–P9, P12 and P15 each have a named passing test
+- [x] Commit, then review with the user before Phase 3 (committed; review pending)
 
 ---
 

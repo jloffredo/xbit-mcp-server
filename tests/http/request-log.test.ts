@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VaultUnavailableError } from "../../src/vault/index.js";
+import { routeTemplate } from "../../src/http/request-log.js";
 import { rawRequest, register, startApp } from "./helpers.js";
 
 const ACCEPT = "application/json, text/event-stream";
@@ -188,5 +189,25 @@ describe("H13: request log", () => {
         expect(line).not.toHaveProperty(key);
       }
     }
+  });
+});
+
+describe("H13: routeTemplate for portal-api paths (SPEC-portal-api P12)", () => {
+  it.each([
+    ["/api/v1/registration", "/api/v1/registration"],
+    ["/api/v1/registration/status", "/api/v1/registration/status"],
+    ["/api/v1/registration/reissue", "/api/v1/registration/reissue"],
+    ["/api/v1/registration/revoke", "/api/v1/registration/revoke"],
+    ["/api/v1/registration/", "/api/*"],
+    ["/api/v1/registration/status/", "/api/*"],
+    ["/API/v1/registration", "/api/*"],
+    ["/api/V1/registration", "/api/*"],
+    ["/api/v1/registration/x", "/api/*"],
+    ["/api/v1/registration/revoke/x", "/api/*"],
+    ["/api", "/api/*"],
+    ["/API", "/api/*"],
+    ["/api/v1/registration-secret", "/api/*"],
+  ])("%s → %s", (path, template) => {
+    expect(routeTemplate(path)).toBe(template);
   });
 });

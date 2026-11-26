@@ -256,6 +256,8 @@ describe("P11: methods", () => {
     for (const path of [
       "/api/v1/registration/",
       "/api/v1/Registration",
+      "/API/v1/registration",
+      "/Api/v1/registration/status",
       "/api/v1/registration/other",
       "/api/v2/registration",
     ]) {

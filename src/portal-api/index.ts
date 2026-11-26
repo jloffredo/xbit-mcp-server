@@ -50,6 +50,15 @@ export function createPortalApiRouter(deps: PortalApiDeps): Router {
   // Exact paths: `/v1/registration/` and `/v1/Registration` are 404s.
   const router = Router({ caseSensitive: true, strict: true });
   router.use(limitsGate(limiters)); // P9: before route matching and parsing
+  // The transport's `/api` mount matches any case, so `/API/v1/registration`
+  // reaches this router as `/v1/registration`. Only the exact prefix counts.
+  router.use((req, res, next) => {
+    if (req.baseUrl !== "/api") {
+      apiNotFound(req, res, next);
+      return;
+    }
+    next();
+  });
 
   const routes = {
     "/v1/registration": registrationRoute,

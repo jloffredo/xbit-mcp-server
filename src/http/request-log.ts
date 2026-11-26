@@ -60,6 +60,14 @@ export function rpcSummary(body: unknown): Omit<McpLogFields, "dcmUserId"> {
   };
 }
 
+/** portal-api's endpoints, logged as themselves on an exact match (P12). */
+const PORTAL_ROUTES = new Set([
+  "/api/v1/registration",
+  "/api/v1/registration/status",
+  "/api/v1/registration/reissue",
+  "/api/v1/registration/revoke",
+]);
+
 /**
  * The route template for a path. It returns only constant strings, so no
  * part of the real path (which may hold a token) can reach a log line.
@@ -67,7 +75,10 @@ export function rpcSummary(body: unknown): Omit<McpLogFields, "dcmUserId"> {
 export function routeTemplate(path: string): string {
   if (/^\/mcp\/[^/]+\/?$/.test(path)) return "/mcp/:token";
   if (/^\/mcp(\/|$)/.test(path)) return "/mcp/*";
-  if (/^\/api(\/|$)/.test(path)) return "/api/*";
+  if (PORTAL_ROUTES.has(path)) return path;
+  // Case-insensitive like Express's `/api` mount, which routes `/API/...` to
+  // the portal router too.
+  if (/^\/api(\/|$)/i.test(path)) return "/api/*";
   if (path === "/healthz" || path === "/readyz") return path;
   return "*";
 }
