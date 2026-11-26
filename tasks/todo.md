@@ -205,7 +205,8 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
   - Files: `tests/portal-api/{errors,leak-guard}.test.ts`, `vitest.config.ts`
   - Depends on: 7
 
-- [ ] **Task 9: README, http-transport spec and `CAPABILITIES.md`** (S)
+- [x] **Task 9: README, http-transport spec and `CAPABILITIES.md`** (S)
+  - **Result (2026-11-26):** The README has a "Portal API: registering a key" section under HTTP mode. It covers the four endpoints, the error table, the daily key replacement (same URL), the shared-NAT warning, and two `curl` forms. One is an `xbit_portal` function that prompts for the key and sends it on stdin through the `printf` builtin; the other reads a `chmod 600` body file. The README also has the two settings in the HTTP configuration table and `apiOutcome` in the request-log notes, and the "Registration isn't built yet" note is replaced. `SPEC-http-transport.md`: H13's `route` list names the four portal paths and `apiOutcome`, and the Configuration table has both `PORTAL_*` rows. Both `curl` forms ran on the rebuilt compose stack (the smoke script pulls the function out of the README itself).
   - Description:
     - In the README, add a "Portal API" section:
       - the four endpoints, with `curl` examples that read the key from a file or a prompt, never the shell history;
@@ -224,7 +225,7 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
 ### Checkpoint: Complete
 
-- [ ] Success Criteria 1–4 and 6 in `SPEC-portal-api.md` verified
+- [x] Success Criteria 1–4 and 6 in `SPEC-portal-api.md` verified (2026-11-26: every P1–P15 id has at least one named test; the leak guard and both mutation checks are recorded under Task 8)
 - [ ] Success Criterion 5, the manual smoke. Run it on the compose stack, rebuilt, with that day's sandbox key; ask the user if the key in `deploy/.env` isn't from that day. Use `curl` with the key in a request body read from a file outside the repo:
   - register;
   - `xbit_whoami` through `mcpUrl` from Claude Code;
@@ -235,7 +236,9 @@ It returns `{ url, vault, dcmRequests, logs, setMe(responder), advance(ms), clos
 
   Then search every container log for the key and both tokens.
 
-- [ ] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green, and Prettier clean
+  **Result (2026-11-26):** run on the rebuilt stack through Caddy with that day's key, read from `deploy/.env` and never printed. Results: register 201; `xbit_whoami` OK; replace (file body) 200 `updated`, and the same URL still works; status shows all five timestamps; reissue gives a new token, the old URL gets 404 and the new one works; revoke 200, and the new URL gets 404; wrong keys 1–5 get 401 and the 6th gets 429. Across all 116 lines of container logs (app, Caddy, MySQL), the key and both tokens appear 0 times, and every `/api` line has the right `route` and `apiOutcome`. **Still open:** `xbit_whoami` ran through the MCP SDK client, not Claude Code itself; the Claude Code step needs an interactive session.
+
+- [x] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green, and Prettier clean (2026-11-26: 683 unit, 118 integration)
 - [ ] `CAPABILITIES.md` marks portal-api as done
 - [ ] Reviewed and approved
 - [ ] Next: write the `portal-ui` spec

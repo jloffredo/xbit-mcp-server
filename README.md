@@ -237,7 +237,7 @@ Users' capability URLs keep working throughout. Rekeying doesn't count as use, s
 
 One server for many DCM users. Each user's MCP URL is `https://<host>/mcp/<token>`. The server looks the token up in the [vault](#vault-multi-user-mode), calls DCM with **that user's** key, and serves the same 25 read-only tools as stdio. DCM alone decides what each user can see. The design is in [`SPEC-http-transport.md`](SPEC-http-transport.md).
 
-> **Registration isn't built yet.** The portal where users register their key and get their URL is the next module (`portal-api` and `portal-ui` in [`CAPABILITIES.md`](CAPABILITIES.md)). Until then, HTTP mode only serves entries created through the vault API.
+> **Users register through the [portal API](#portal-api-registering-a-key).** The web UI on top of it (`portal-ui` in [`CAPABILITIES.md`](CAPABILITIES.md)) isn't built yet, so for now registration is a `curl` call.
 
 **The URL is the credential.** Anyone who has it can read what that DCM user can read. It shows up in the client's MCP config, so treat that config as secret. A lost URL can be replaced, which revokes the old one, but it can never be shown again.
 
@@ -245,18 +245,20 @@ One server for many DCM users. Each user's MCP URL is `https://<host>/mcp/<token
 
 HTTP mode needs the [vault variables](#vault-configuration) plus these. Put them all in one `chmod 600` env file outside the repository.
 
-| Variable                      | Required            | Description                                                                                                                                                                                        |
-| ----------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_BASE_URL`             | yes                 | The public origin, e.g. `https://mcp.example.org`. `https:` only (`http:` is allowed for `localhost`/`127.0.0.1`). No path or query. Requests with any other `Host`, or another `Origin`, get 403. |
-| `DCM_BASE_URL`                | yes                 | As in stdio mode                                                                                                                                                                                   |
-| `DCM_TIMEOUT_MS`              | no                  | As in stdio mode (default `30000`)                                                                                                                                                                 |
-| `DCM_API_KEY`                 | **must not be set** | Each request uses its user's own key. The server refuses to start if a shared key is set.                                                                                                          |
-| `HTTP_HOST`                   | no                  | Bind address (default `127.0.0.1`). Keep it on loopback or a private address behind the proxy.                                                                                                     |
-| `HTTP_PORT`                   | no                  | Port (default `3000`)                                                                                                                                                                              |
-| `HTTP_TRUST_PROXY`            | no                  | Which proxies' `X-Forwarded-For` to trust for the client IP: `loopback` (default), a hop count, or comma-separated IPs/CIDRs                                                                       |
-| `HTTP_RATE_LIMIT_PER_TOKEN`   | no                  | Requests per minute per user (default `120`)                                                                                                                                                       |
-| `HTTP_NOT_FOUND_LIMIT_PER_IP` | no                  | Unknown-token requests per minute per client IP before that IP gets 429 for the rest of the minute (default `20`)                                                                                  |
-| `PORTAL_UI_DIR`               | no                  | Directory of the built portal UI (must contain `index.html`). Unset: no UI is served.                                                                                                              |
+| Variable                         | Required            | Description                                                                                                                                                                                        |
+| -------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_BASE_URL`                | yes                 | The public origin, e.g. `https://mcp.example.org`. `https:` only (`http:` is allowed for `localhost`/`127.0.0.1`). No path or query. Requests with any other `Host`, or another `Origin`, get 403. |
+| `DCM_BASE_URL`                   | yes                 | As in stdio mode                                                                                                                                                                                   |
+| `DCM_TIMEOUT_MS`                 | no                  | As in stdio mode (default `30000`)                                                                                                                                                                 |
+| `DCM_API_KEY`                    | **must not be set** | Each request uses its user's own key. The server refuses to start if a shared key is set.                                                                                                          |
+| `HTTP_HOST`                      | no                  | Bind address (default `127.0.0.1`). Keep it on loopback or a private address behind the proxy.                                                                                                     |
+| `HTTP_PORT`                      | no                  | Port (default `3000`)                                                                                                                                                                              |
+| `HTTP_TRUST_PROXY`               | no                  | Which proxies' `X-Forwarded-For` to trust for the client IP: `loopback` (default), a hop count, or comma-separated IPs/CIDRs                                                                       |
+| `HTTP_RATE_LIMIT_PER_TOKEN`      | no                  | Requests per minute per user (default `120`)                                                                                                                                                       |
+| `HTTP_NOT_FOUND_LIMIT_PER_IP`    | no                  | Unknown-token requests per minute per client IP before that IP gets 429 for the rest of the minute (default `20`)                                                                                  |
+| `PORTAL_UI_DIR`                  | no                  | Directory of the built portal UI (must contain `index.html`). Unset: no UI is served.                                                                                                              |
+| `PORTAL_RATE_LIMIT_PER_IP`       | no                  | `/api` requests per minute per client IP (default `10`)                                                                                                                                            |
+| `PORTAL_KEY_REJECT_LIMIT_PER_IP` | no                  | Keys DCM rejects per 15 minutes per client IP before that IP gets 429 on every `/api` request for the rest of the window (default `5`)                                                             |
 
 Rate limits are per process. Every problem is reported in one message, and no value is ever echoed.
 
@@ -282,8 +284,70 @@ claude mcp add --transport http xbit https://mcp.example.org/mcp/<token>
 - `GET /healthz`: `200 {"status":"ok"}` while the process is up (liveness).
 - `GET /readyz`: `200 {"status":"ready"}` when MySQL answers within 2 s, otherwise `503 {"status":"unavailable"}` (readiness). Neither calls DCM.
 - Both accept any `Host`, so orchestrator probes work.
-- **Request log:** one JSON line per request on stdout, with `time`, `level`, `method`, `route` (a template like `/mcp/:token`, never the real path), `status`, `durationMs` and `clientIp`. Requests whose token resolved also log `dcmUserId`, the JSON-RPC method and the tool name.
-- **Never logged:** tokens, keys, tool arguments, headers, bodies and query strings.
+- **Request log:** one JSON line per request on stdout, with `time`, `level`, `method`, `route` (a template like `/mcp/:token` or `/api/v1/registration`, never the real path), `status`, `durationMs` and `clientIp`. Requests whose token resolved also log `dcmUserId`, the JSON-RPC method and the tool name. Portal API requests log `apiOutcome` (`ok` or the error code) and, once the key is verified, `dcmUserId`.
+- **Never logged:** tokens, keys, usernames, tool arguments, headers, bodies and query strings.
+
+### Portal API: registering a key
+
+Users register their own DCM API key and get their MCP URL from four endpoints. All are `POST`, take the body `{"apiKey": "<DCM API key>"}` with `Content-Type: application/json`, and check the key with DCM (`GET /api/v1/me`) before doing anything. The key is only ever read from the body. The full contract is in [`SPEC-portal-api.md`](SPEC-portal-api.md).
+
+| Endpoint                            | Does                                                | Success                                                                                                                              |
+| ----------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/v1/registration`         | Registers the key, or replaces the stored one       | `201 {"status":"created", …, "mcpUrl"}` the first time; `200 {"status":"updated", …}` after that, with no URL                        |
+| `POST /api/v1/registration/status`  | Says whether this DCM user is registered            | `200 {"registered": true, "createdAt", "keyUpdatedAt", "tokenIssuedAt", "lastUsedAt", "expiresAt", …}` or `{"registered": false, …}` |
+| `POST /api/v1/registration/reissue` | Issues a new URL; the old one stops working at once | `200 {"status":"reissued", …, "mcpUrl"}`                                                                                             |
+| `POST /api/v1/registration/revoke`  | Deletes the registration; the URL stops working     | `200 {"status":"revoked", …}`                                                                                                        |
+
+**`mcpUrl` is shown only on 201 and reissue, and never again.** Put it straight into your client's config ([Keep the URL and key out of the client config](#keep-the-url-and-key-out-of-the-client-config)). If you lose it, reissue.
+
+**Each day, when the sandbox key changes:** `POST /api/v1/registration` with the new key. The response is `updated`, and **the URL stays the same**, so your client config doesn't change.
+
+Keep the key out of your shell history and the process list. This function prompts for it and sends it on stdin (`printf` is a shell builtin, so the key is never a command-line argument):
+
+```sh
+xbit_portal() { # usage: xbit_portal registration | registration/status | registration/reissue | registration/revoke
+  local key
+  read -rsp 'DCM API key: ' key && echo >&2
+  printf '{"apiKey":"%s"}' "$key" |
+    curl -sS "https://mcp.example.org/api/v1/$1" \
+      -H 'content-type: application/json' --data-binary @-
+  echo
+}
+
+xbit_portal registration          # first time: 201 with mcpUrl
+xbit_portal registration/status
+```
+
+Or keep the body in a `chmod 600` file outside the repository and point `curl` at it:
+
+```sh
+curl -sS https://mcp.example.org/api/v1/registration \
+  -H 'content-type: application/json' --data-binary @"$HOME/.config/xbit-mcp/portal-key.json"
+```
+
+Against the local compose stack, use `https://localhost:8443` and add `--cacert ~/.config/xbit-mcp/caddy-root.crt` ([how to get it](#running-the-stack-with-docker-compose)).
+
+**Errors** have the body `{"error":{"code":"…","message":"…"}}`, and the message never repeats what you sent:
+
+| Status | `code`               | Meaning                                                                                    |
+| ------ | -------------------- | ------------------------------------------------------------------------------------------ |
+| 400    | `malformed_json`     | The body isn't valid JSON                                                                  |
+| 400    | `invalid_request`    | The body isn't exactly `{"apiKey": "…"}`, or the key isn't 1–1024 visible ASCII characters |
+| 401    | `key_rejected`       | DCM didn't accept the key                                                                  |
+| 403    | `account_inactive`   | The DCM account is inactive                                                                |
+| 404    | `not_registered`     | reissue or revoke with no registration                                                     |
+| 404    | `not_found`          | Any other `/api` path                                                                      |
+| 405    | `method_not_allowed` | Not `POST` (`Allow: POST`)                                                                 |
+| 413    | `body_too_large`     | Body over 4 KiB                                                                            |
+| 415    | `unsupported_media`  | `Content-Type` isn't `application/json`                                                    |
+| 429    | `rate_limited`       | Too many requests or rejected keys from this IP (`Retry-After` in seconds)                 |
+| 500    | `internal`           | Something unexpected                                                                       |
+| 502    | `dcm_unavailable`    | DCM couldn't be reached or gave an unexpected answer                                       |
+| 503    | `vault_unavailable`  | The database is unavailable (`Retry-After: 5`)                                             |
+
+A request with a foreign `Host` or `Origin` gets the transport's 403 instead, with a JSON-RPC body.
+
+**Rate limits are per client IP.** After `PORTAL_KEY_REJECT_LIMIT_PER_IP` rejected keys (default 5) in 15 minutes, that IP is blocked from all of `/api` for the rest of the window, valid keys included. **Users behind one NAT or office proxy share that limit**, so one person retrying an old key can block the others for up to 15 minutes. Set `HTTP_TRUST_PROXY` correctly, or every user looks like the proxy's IP. The compose stack uses the defaults.
 
 ### Behind a reverse proxy
 
