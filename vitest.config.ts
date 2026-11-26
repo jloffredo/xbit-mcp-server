@@ -20,12 +20,14 @@ export default defineConfig({
         "src/http/main.ts",
         "src/vault/{migrate,rekey,purge-inactive}.ts",
       ],
-      // SPEC.md, SPEC-key-vault.md and SPEC-http-transport.md "Testing Strategy": >= 90% lines.
+      // SPEC.md, SPEC-key-vault.md, SPEC-http-transport.md and SPEC-portal-api.md "Testing Strategy": >= 90% lines.
       thresholds: {
         "src/dcm-client.ts": { lines: 90 },
         "src/tools/**": { lines: 90 },
         // SPEC-http-transport.md Success Criterion 1 (main.ts excluded above).
         "src/http/**": { lines: 90 },
+        // SPEC-portal-api.md "Testing Strategy".
+        "src/portal-api/**": { lines: 90 },
         "src/vault/!(mysql-store|mysql-connect|migrations).ts": { lines: 90 },
       },
     },
