@@ -341,5 +341,5 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
   - **Logs:** the app logged the 14 requests as `/mcp/:token`. The token appeared 0 times in the app and Caddy logs.
   - **After revoke** in the portal, the same URL gets 404 (raw POST, and Inspector reports the transport's `-32001 Not found`). The URL file was deleted afterwards.
 - [x] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green (536 unit, `src/http` 99.23% lines; 116 integration; Prettier clean)
-- [ ] Reviewed and approved
+- [x] Reviewed and approved (by the user, 2026-11-27)
 - [x] Next: write the `portal-api` spec (approved 2026-11-25; plan in `tasks/plan.md`)
