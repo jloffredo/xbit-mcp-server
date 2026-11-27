@@ -102,7 +102,15 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `portal-ui/src/api.ts`, `portal-ui/src/validate.ts`, `portal-ui/tests/api.test.ts`
   - Depends on: Task 2
 
-- [ ] **Task 4: i18n tables and helpers** (S)
+- [x] **Task 4: i18n tables and helpers** (S)
+  - **Result (2026-11-27):**
+    - Both tables are typed by one `Messages` interface in `src/i18n/messages.ts`, which is a new file. Error texts are `Record<UiErrorCode, string>`. Strings with variables are functions, as in the plan: `account(username, id)` and `errorsWithWait[code](seconds)`.
+    - That replaces the `t(lang, key, vars?)` sketched above with `messagesFor(lang)` plus `errorText(lang, code, retryAfterSec?)`.
+    - Mutation check: deleting a top-level key from `es.ts`, or one error code, fails `tsc` (TS2741).
+    - `formatDate` doesn't use `dateStyle`/`timeStyle`, because `Intl.DateTimeFormat` throws a TypeError when they're combined with `timeZoneName`. It lists the parts one by one instead (year, short month, day, hour, minute, short zone name).
+    - `formatDate` uses `navigator.language` when it's in the current language, so `es-AR` keeps its date order. Otherwise it uses `en` or `es`. An invalid tag falls back to the language.
+    - The Spanish texts use neutral `tú` forms, not voseo.
+    - 26 tests in `tests/i18n.test.ts`. `src/i18n` has full line coverage, and `ui-test` passes (112 tests).
   - Description:
     - `i18n/en.ts` and `i18n/es.ts` hold every UI string. That covers:
       - the header and explanation;
