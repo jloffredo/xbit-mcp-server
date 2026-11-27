@@ -100,7 +100,7 @@ For `rate_limited` and `vault_unavailable`, the text includes the wait from `Ret
 
 ## Amendment 1: visual design and layout (U17–U22)
 
-Status: **draft 2026-11-27**, waiting for approval. Asked for by the user after the module closed: the page looks plain and unbranded, and its layout has no hierarchy. Decided with the user: a clean product UI (not xBit/DCM branding), the system font stack kept, and one screen, better grouped. **Behavior doesn't change.** U1–U16 still hold exactly, and this amendment changes only markup structure, styles and a few new strings.
+Status: **approved 2026-11-27**. Plan: [`tasks/plan.md`](tasks/plan.md). Asked for by the user after the module closed: the page looks plain and unbranded, and its layout has no hierarchy. Decided with the user: a clean product UI (not xBit/DCM branding), the system font stack kept, and one screen, better grouped. **Behavior doesn't change.** U1–U16 still hold exactly, and this amendment changes only markup structure, styles and a few new strings.
 
 ### What it looks like
 
@@ -358,8 +358,9 @@ The buttons are `type="button"` and the form's `onSubmit` calls `preventDefault(
 
 1. **Password managers:** the key field stays `type="password"` with `autocomplete="off"`. Hiding the key on screen matters more, and if a browser offers to save it, that's the user's choice (approved with the spec, 2026-11-26).
 2. **Product name:** the page title and header say **"xBit MCP portal"**, with a capital B, in both languages (2026-11-26).
+3. **Amendment 1, accent color:** keep the proposed blue (`#1d5bbf` light, `#79aefc` dark) (2026-11-27).
+4. **Amendment 1, logo mark:** none. The header shows the text wordmark only (2026-11-27).
 
 ## Open Questions
 
-1. **Amendment 1, accent color:** the proposal uses a calm blue (`#1d5bbf` light, `#79aefc` dark). Is a different hue preferred (teal, indigo, green)? Any replacement must pass U19.
-2. **Amendment 1, a logo mark:** the header shows the text wordmark only. Is a simple inline-SVG mark wanted? It would be generic, not xBit or DCM branding, because no brand assets were supplied.
+None.
