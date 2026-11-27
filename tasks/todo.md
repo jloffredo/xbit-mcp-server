@@ -312,6 +312,25 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `tasks/todo.md`, plus fixes if any are needed
   - Depends on: Task 10
 
+- [x] **Task 12: Theme toggle (U16)** (S) — added 2026-11-27 at the user's request, from the Task 11 contrast check
+  - **Result (2026-11-27):**
+    - `src/theme.ts` has `useSystemTheme()`, a `useSyncExternalStore` over the media query that falls back to light when `matchMedia` is missing (jsdom has none).
+    - The button sits after the language toggle, so the keyboard tab order in `a11y.test.tsx` is updated. On unmount, `data-theme` is removed.
+    - 8 tests in `theme.test.tsx`. Mutation check: ignoring the system theme fails 4 of them.
+    - `ui:test` passes (253 tests). The README's Portal section mentions the toggle.
+  - Description:
+    - `App` keeps `theme: "light" | "dark" | null`, where `null` means "follow the system". The effective theme comes from `matchMedia("(prefers-color-scheme: dark)")` through `useSyncExternalStore`, so a system change is followed until the user toggles.
+    - The header gets a `<button aria-pressed>` labelled "Dark theme" / "Tema oscuro". The toggle sets `document.documentElement.dataset.theme`, and the CSS maps `[data-theme]` to `color-scheme`.
+    - No storage. Where `matchMedia` is missing, the theme is light.
+  - Acceptance (**U16**):
+    - With the system dark, the button is pressed and `<html>` has no `data-theme`. A system change flips `aria-pressed`.
+    - A click sets `data-theme` to the opposite, and a second click flips it back.
+    - The label is in both tables.
+    - The storage spies record no writes, and `check:build` still passes.
+  - Verify: `npm --prefix portal-ui test -- tests/theme.test.tsx`, then the standard verify
+  - Files: `portal-ui/src/App.tsx`, `portal-ui/src/styles.css`, `portal-ui/src/i18n/{messages,en,es}.ts`, `portal-ui/tests/theme.test.tsx`, `SPEC-portal-ui.md`
+  - Depends on: Task 8
+
 ### Checkpoint: Complete
 
 - [ ] All of the spec's Success Criteria are met, and the user has reviewed the result.

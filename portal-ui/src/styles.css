@@ -150,3 +150,21 @@ dialog.confirm h2 {
 .title-row h1 {
   margin: 0;
 }
+
+/* U16: the toggle overrides the system scheme; system colors follow it. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+.toggles {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.theme-toggle[aria-pressed="true"] {
+  font-weight: 600;
+}

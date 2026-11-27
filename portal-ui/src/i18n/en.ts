@@ -6,6 +6,7 @@ export const en: Messages = {
     "Paste your DCM API key to get your personal MCP URL, or to manage the one you have.",
   switchLanguage: "Español",
   switchLanguageLabel: "Cambiar a español",
+  darkTheme: "Dark theme",
 
   keyLabel: "DCM API key",
   showKey: "Show key",

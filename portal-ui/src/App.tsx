@@ -5,6 +5,7 @@ import type { ClipboardLike } from "./CopyField";
 import { messagesFor, pickLanguage, type Lang } from "./i18n";
 import { KeyForm } from "./KeyForm";
 import { ResultPanel } from "./ResultPanel";
+import { useSystemTheme, type Theme } from "./theme";
 
 export interface AppProps {
   /** Injected in tests; the browser's fetch otherwise. */
@@ -33,6 +34,10 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
   const [lang, setLang] = useState<Lang>(() =>
     pickLanguage(navigator.language),
   );
+  // U16: null follows the system; a toggle overrides it for this visit only.
+  const systemTheme = useSystemTheme();
+  const [chosenTheme, setChosenTheme] = useState<Theme | null>(null);
+  const theme = chosenTheme ?? systemTheme;
   const [busy, setBusy] = useState<Action | null>(null);
   const [result, setResult] = useState<ApiResult | null>(null);
   const [confirming, setConfirming] = useState<ConfirmAction | null>(null);
@@ -55,6 +60,14 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (chosenTheme) root.dataset.theme = chosenTheme;
+    return () => {
+      delete root.dataset.theme;
+    };
+  }, [chosenTheme]);
 
   useEffect(() => {
     // Only once the buttons are enabled again: a disabled one can't take focus.
@@ -115,17 +128,29 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
       <header>
         <div className="title-row">
           <h1>{m.title}</h1>
-          <button
-            type="button"
-            className="lang-toggle"
-            lang={lang === "en" ? "es" : "en"}
-            aria-label={m.switchLanguageLabel}
-            onClick={() => {
-              setLang((l) => (l === "en" ? "es" : "en"));
-            }}
-          >
-            {m.switchLanguage}
-          </button>
+          <div className="toggles">
+            <button
+              type="button"
+              className="lang-toggle"
+              lang={lang === "en" ? "es" : "en"}
+              aria-label={m.switchLanguageLabel}
+              onClick={() => {
+                setLang((l) => (l === "en" ? "es" : "en"));
+              }}
+            >
+              {m.switchLanguage}
+            </button>
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-pressed={theme === "dark"}
+              onClick={() => {
+                setChosenTheme(theme === "dark" ? "light" : "dark");
+              }}
+            >
+              {m.darkTheme}
+            </button>
+          </div>
         </div>
         <p>{m.intro}</p>
       </header>

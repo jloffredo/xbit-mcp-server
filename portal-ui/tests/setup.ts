@@ -20,5 +20,6 @@ if (typeof HTMLDialogElement.prototype.showModal !== "function") {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });

@@ -378,7 +378,7 @@ The image serves a single page at `/` (from `PORTAL_UI_DIR`) where DCM users man
 - **Get a new URL** (asks first): the old URL stops working at once.
 - **Delete registration** (asks first): the URL stops working and the stored key is deleted.
 
-The page shows which DCM account the key belongs to. The key is cleared after every action, and it's never stored in the browser. The URL is shown only once, so users should save it straight away. The page is in English and Spanish: it follows the browser's language and has a toggle in the header.
+The page shows which DCM account the key belongs to. The key is cleared after every action, and it's never stored in the browser. The URL is shown only once, so users should save it straight away. The page is in English and Spanish: it follows the browser's language and has a toggle in the header. It also follows the system's light or dark theme, with a toggle for the current visit. Neither choice is stored.
 
 It's a small React app in [`portal-ui/`](portal-ui/), with its own `package.json`. Its spec is [`SPEC-portal-ui.md`](SPEC-portal-ui.md).
 

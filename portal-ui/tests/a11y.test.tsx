@@ -87,10 +87,15 @@ describe("U14: accessibility", () => {
     const field = screen.getByLabelText<HTMLInputElement>("DCM API key");
     const form = within(document.querySelector("form") as HTMLElement);
 
-    // Tab order: language toggle, key field, show/hide, then the four actions.
+    // Tab order: language and theme toggles, key field, show/hide, then the
+    // four actions.
     await user.tab();
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Cambiar a español" }),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Dark theme" }),
     );
     await user.tab();
     expect(document.activeElement).toBe(field);

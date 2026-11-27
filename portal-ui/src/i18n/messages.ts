@@ -11,6 +11,8 @@ export interface Messages {
   /** The toggle shows the other language, in that language. */
   switchLanguage: string;
   switchLanguageLabel: string;
+  /** A toggle button: pressed means dark (U16). */
+  darkTheme: string;
 
   keyLabel: string;
   showKey: string;
