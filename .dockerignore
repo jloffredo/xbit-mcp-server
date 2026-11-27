@@ -1,4 +1,5 @@
-# Only package files, src/, migrations/ and the tsconfigs go into the image.
+# Only package files, src/, migrations/, the tsconfigs and portal-ui's sources
+# go into the image.
 *
 !package.json
 !package-lock.json
@@ -6,3 +7,8 @@
 !tsconfig.build.json
 !src/
 !migrations/
+!portal-ui/
+portal-ui/node_modules
+portal-ui/dist
+portal-ui/coverage
+portal-ui/tests

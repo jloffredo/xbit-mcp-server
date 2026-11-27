@@ -260,7 +260,20 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `portal-ui/tests/key-lifetime.test.tsx`, `portal-ui/tests/a11y.test.tsx`, plus small fixes in `portal-ui/src/*` if they're needed
   - Depends on: Tasks 6–8
 
-- [ ] **Task 10: Image, compose, README** (M)
+- [x] **Task 10: Image, compose, README** (M)
+  - **Result (2026-11-27):**
+    - **Dockerfile:** the `ui-build` stage copies only `portal-ui`'s package files, `index.html`, `tsconfig.json`, `vite.config.ts`, `src/` and `scripts/`, with no tests. It runs `npm run build && npm run check:build`, so the image build fails if the output wouldn't fit the CSP.
+    - **Runtime stage:** `COPY --from=ui-build … ./portal-ui` and `ENV PORTAL_UI_DIR=/app/portal-ui`.
+    - **`.dockerignore`:** allows `portal-ui/`, and excludes its `node_modules`, `dist`, `coverage` and `tests`.
+    - `deploy/compose.yaml` is unchanged, because nothing there overrides `PORTAL_UI_DIR`.
+    - **README:** a new "Portal: the web page for users" section under HTTP mode, the `app` row in the Compose table, and the project layout.
+    - **`CAPABILITIES.md`:** `portal-ui` is "built; manual smoke pending", and the `portal-ui/` dev dependencies are listed.
+    - **U15 on the rebuilt compose stack:**
+      - `GET /` and the JS asset are 200 with exactly the U12 CSP.
+      - `POST /api/v1/registration` with a malformed key gets 400 `invalid_request`, and with a well-formed fake key gets 401 `key_rejected`, the latter checked with the DCM sandbox.
+      - `/mcp/<bad token>` gets 404 with no CSP. `/healthz` gets 200.
+      - The image still has `dist/index.js` (stdio, which starts and reports its missing config) and the three vault commands.
+    - **Checks:** `npm run build`, typecheck, `npm test` (687), `npm run test:integration` (118) and `npm run ui:test` (242) all pass.
   - Description:
     - `Dockerfile`: a `ui-build` stage (`node:22-alpine`, `npm ci` and `npm run build` in `portal-ui/`).
     - The runtime stage gets `COPY --from=ui-build /app/portal-ui/dist /app/portal-ui` and `ENV PORTAL_UI_DIR=/app/portal-ui`.

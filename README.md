@@ -369,6 +369,30 @@ To check both examples end to end (Docker, TLS, upstream up and down), run:
 bash docs/proxy/verify.sh
 ```
 
+### Portal: the web page for users
+
+The image serves a single page at `/` (from `PORTAL_UI_DIR`) where DCM users manage their own access, without touching the API by hand. A user pastes their DCM API key and presses one of four buttons:
+
+- **Get my MCP URL / Update key:** the first time, shows their MCP URL once, with a **Copy** button. After that, replaces the stored key, and the URL keeps working.
+- **Check status:** when they registered, when the URL was last used, and when it expires if unused.
+- **Get a new URL** (asks first): the old URL stops working at once.
+- **Delete registration** (asks first): the URL stops working and the stored key is deleted.
+
+The page shows which DCM account the key belongs to. The key is cleared after every action, and it's never stored in the browser. The URL is shown only once, so users should save it straight away. The page is in English and Spanish: it follows the browser's language and has a toggle in the header.
+
+It's a small React app in [`portal-ui/`](portal-ui/), with its own `package.json`. Its spec is [`SPEC-portal-ui.md`](SPEC-portal-ui.md).
+
+```sh
+npm run ui:install   # once
+npm run ui:dev       # Vite on :5173, /api proxied to PORTAL_DEV_API (default http://localhost:3000)
+npm run ui:test      # typecheck, tests with coverage, build, and the CSP check of the build
+npm run ui:build     # portal-ui/dist; serve it with PORTAL_UI_DIR=portal-ui/dist
+```
+
+`PORTAL_DEV_API` must be the server's `PUBLIC_BASE_URL`: the proxy sends it as `Host` and `Origin`, so the server's Host/Origin check passes. To develop against the Compose stack, set `PORTAL_DEV_API=https://localhost:8443` and run `ui:dev` with `NODE_EXTRA_CA_CERTS` pointing at Caddy's root certificate (see below).
+
+The page runs under a strict Content-Security-Policy: only same-origin scripts, styles and requests, no inline code. The build is checked against it, and the image build fails if it wouldn't fit.
+
 ## Running the stack with Docker Compose
 
 [`deploy/compose.yaml`](deploy/compose.yaml) runs all of HTTP mode on one host:
@@ -378,7 +402,7 @@ bash docs/proxy/verify.sh
 | `certs`          | Once: creates a private CA and a TLS certificate for MySQL (name `mysql`), so the app keeps `VAULT_DB_TLS=required` and verifies it |
 | `mysql`          | MySQL 8.4, TLS required, not published. On first start it creates `vault_migrate` (schema only) and `vault_app` (rows only)         |
 | `migrate`        | Runs `db:migrate` as `vault_migrate`, then exits. The app starts only if it succeeds                                                |
-| `app`            | The HTTP server as `vault_app`, non-root, not published. Healthy when `/readyz` is 200                                              |
+| `app`            | The HTTP server as `vault_app`, non-root, not published, with the portal at `/`. Healthy when `/readyz` is 200                      |
 | `caddy`          | TLS and the token-redacting logs, published on `HTTPS_BIND:HTTPS_PORT` (default `127.0.0.1:8443`)                                   |
 | `purge`, `rekey` | On demand only (profile `ops`)                                                                                                      |
 
@@ -426,6 +450,7 @@ src/
   tools/           shared helpers and one module per domain
   http/            HTTP mode: app, guards, rate limits, request log, health, entrypoint
   vault/           encrypted key vault (MySQL), migrations and maintenance commands
+portal-ui/         the portal web page (React + Vite, its own package)
 tests/             unit + in-memory MCP integration tests
 tests/fixtures/    the 50 DCM GET operations (from SPEC.md Appendix A)
 ```
