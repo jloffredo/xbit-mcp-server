@@ -29,7 +29,10 @@ const needsConfirm = (action: Action): action is ConfirmAction =>
   action === "reissue" || action === "revoke";
 
 export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
-  const [lang] = useState<Lang>(() => pickLanguage(navigator.language));
+  // U11: from the browser, then the toggle, for this visit only. Never stored.
+  const [lang, setLang] = useState<Lang>(() =>
+    pickLanguage(navigator.language),
+  );
   const [busy, setBusy] = useState<Action | null>(null);
   const [result, setResult] = useState<ApiResult | null>(null);
   const [confirming, setConfirming] = useState<ConfirmAction | null>(null);
@@ -114,7 +117,20 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
   return (
     <main>
       <header>
-        <h1>{m.title}</h1>
+        <div className="title-row">
+          <h1>{m.title}</h1>
+          <button
+            type="button"
+            className="lang-toggle"
+            lang={lang === "en" ? "es" : "en"}
+            aria-label={m.switchLanguageLabel}
+            onClick={() => {
+              setLang((l) => (l === "en" ? "es" : "en"));
+            }}
+          >
+            {m.switchLanguage}
+          </button>
+        </div>
         <p>{m.intro}</p>
       </header>
       <KeyForm lang={lang} busy={busy} onAction={onAction} />

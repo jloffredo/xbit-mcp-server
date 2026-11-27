@@ -203,7 +203,14 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `portal-ui/src/ConfirmDialog.tsx`, `portal-ui/src/App.tsx`, `portal-ui/src/ResultPanel.tsx`, `portal-ui/tests/setup.ts`, `portal-ui/tests/confirm.test.tsx`
   - Depends on: Task 5
 
-- [ ] **Task 8: Language toggle** (S)
+- [x] **Task 8: Language toggle** (S)
+  - **Result (2026-11-27):**
+    - The toggle is one `<button>` in the header's title row. It doesn't use `aria-pressed`, because its label changes instead.
+    - It shows the other language's name in that language ("Español" / "English") and carries that `lang` attribute. Its `aria-label` ("Cambiar a español" / "Switch to English") contains the visible text, so the WCAG label-in-name check passes.
+    - The language lives in `App` state. Every component already took `lang` as a prop, so the current result, an open dialog and the dates re-render on a switch.
+    - In a browser, the modal dialog makes the toggle unreachable while it's open. The test switches through `fireEvent` to show that the dialog would follow anyway.
+    - Mutation check: writing to `localStorage` in the toggle fails the "nothing is stored" test, which also spies on the `document.cookie` setter and checks the URL.
+    - 8 tests in `tests/i18n.test.tsx`. `ui-test` passes (161 tests, 100% of lines).
   - Description: the header gets a toggle (a `<button>` with `aria-pressed`, or a pair of buttons) that switches the language for the visit. It sets `document.documentElement.lang`, re-renders the current result and an open dialog in the new language, and stores nothing.
   - Acceptance (**U11**, the rest):
     - With `navigator.language = "es-AR"`, the first render is Spanish and `<html lang="es">`.

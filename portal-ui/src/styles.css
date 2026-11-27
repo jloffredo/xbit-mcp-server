@@ -138,3 +138,15 @@ dialog.confirm h2 {
   font-size: 1.15rem;
   margin: 0 0 0.5rem;
 }
+
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title-row h1 {
+  margin: 0;
+}
