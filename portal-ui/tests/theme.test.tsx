@@ -28,25 +28,31 @@ function stubSystemTheme(dark: boolean) {
   };
 }
 
-const toggle = () => screen.getByRole("button", { name: "Dark theme" });
+const toggle = () =>
+  screen.getByRole("button", { name: /^(Dark|Light) theme$/ });
+/** The label names the theme the button switches to. */
+const expectLabel = (label: "Dark theme" | "Light theme") => {
+  expect(toggle().textContent).toBe(label);
+  expect(toggle().hasAttribute("aria-pressed")).toBe(false);
+};
 const dataTheme = () => document.documentElement.dataset.theme;
 
 describe("U16: theme toggle", () => {
   test("starts from a dark system, without overriding it", () => {
     stubSystemTheme(true);
     renderApp();
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expectLabel("Light theme");
     expect(dataTheme()).toBeUndefined();
   });
 
   test("follows system changes until toggled", () => {
     const system = stubSystemTheme(false);
     renderApp();
-    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expectLabel("Dark theme");
     act(() => {
       system.set(true);
     });
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expectLabel("Light theme");
     expect(dataTheme()).toBeUndefined();
   });
 
@@ -55,7 +61,7 @@ describe("U16: theme toggle", () => {
     const { user } = renderApp();
     await user.click(toggle());
     expect(dataTheme()).toBe("dark");
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expectLabel("Light theme");
 
     // Once chosen, a system change doesn't override the choice.
     act(() => {
@@ -65,7 +71,7 @@ describe("U16: theme toggle", () => {
 
     await user.click(toggle());
     expect(dataTheme()).toBe("light");
-    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expectLabel("Dark theme");
   });
 
   test("from a dark system, the first click gives light", async () => {
@@ -79,14 +85,17 @@ describe("U16: theme toggle", () => {
     // jsdom has no matchMedia.
     expect(typeof window.matchMedia).not.toBe("function");
     const { user } = renderApp();
-    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expectLabel("Dark theme");
     await user.click(toggle());
     expect(dataTheme()).toBe("dark");
   });
 
-  test("the label is translated", () => {
-    renderApp({ lang: "es-AR" });
-    expect(screen.getByRole("button", { name: "Tema oscuro" })).toBeDefined();
+  test("the label is translated, in both states", async () => {
+    stubSystemTheme(false);
+    const { user } = renderApp({ lang: "es-AR" });
+    await user.click(screen.getByRole("button", { name: "Tema oscuro" }));
+    expect(screen.getByRole("button", { name: "Tema claro" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Tema oscuro" })).toBeNull();
   });
 
   test("unmounting removes the attribute and the listener", async () => {

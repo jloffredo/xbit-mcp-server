@@ -96,7 +96,7 @@ For `rate_limited` and `vault_unavailable`, the text includes the wait from `Ret
   - Text contrast is at least 4.5:1, checked by hand once.
   - Tests use Testing Library's role and label queries only, with no test ids.
 - **U15. Served by the image.** The Dockerfile builds `portal-ui` in its own stage, copies `portal-ui/dist` to `/app/portal-ui`, and sets `ENV PORTAL_UI_DIR=/app/portal-ui`. On the compose stack, `GET /` returns the page with the U12 CSP, `/api` works from it, and `/mcp/<token>` is unchanged.
-- **U16. Theme toggle.** _(Decided 2026-11-27.)_ The page starts in the system's color scheme (`prefers-color-scheme`) and follows changes to it. A toggle button in the header ("Dark theme" / "Tema oscuro", with `aria-pressed` showing whether dark is on) switches between light and dark for the current visit only. It sets `data-theme` on `<html>`, and the stylesheet maps that to `color-scheme`, so every color still comes from CSS system colors. Nothing about the theme is stored, and no inline style is used.
+- **U16. Theme toggle.** _(Decided 2026-11-27.)_ The page starts in the system's color scheme (`prefers-color-scheme`) and follows changes to it. A toggle button in the header switches between light and dark for the current visit only. Like the language toggle, it names the theme it switches to: "Dark theme" / "Tema oscuro" while the page is light, "Light theme" / "Tema claro" while it is dark. It has no `aria-pressed`, because the label carries the state. It sets `data-theme` on `<html>`, and the stylesheet maps that to `color-scheme`, so every color still comes from CSS system colors. Nothing about the theme is stored, and no inline style is used.
 
 ## Design
 

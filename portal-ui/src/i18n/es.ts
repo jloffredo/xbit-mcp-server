@@ -7,6 +7,7 @@ export const es: Messages = {
   switchLanguage: "English",
   switchLanguageLabel: "Switch to English",
   darkTheme: "Tema oscuro",
+  lightTheme: "Tema claro",
 
   keyLabel: "Clave de API de DCM",
   showKey: "Mostrar clave",

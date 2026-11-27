@@ -143,12 +143,11 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
             <button
               type="button"
               className="theme-toggle"
-              aria-pressed={theme === "dark"}
               onClick={() => {
                 setChosenTheme(theme === "dark" ? "light" : "dark");
               }}
             >
-              {m.darkTheme}
+              {theme === "dark" ? m.lightTheme : m.darkTheme}
             </button>
           </div>
         </div>
