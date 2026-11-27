@@ -316,7 +316,7 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - **Result (2026-11-27):**
     - `src/theme.ts` has `useSystemTheme()`, a `useSyncExternalStore` over the media query that falls back to light when `matchMedia` is missing (jsdom has none).
     - The button sits after the language toggle, so the keyboard tab order in `a11y.test.tsx` is updated. On unmount, `data-theme` is removed.
-    - 8 tests in `theme.test.tsx`. Mutation check: ignoring the system theme fails 4 of them.
+    - 8 tests in `theme.test.tsx`. Mutation check: ignoring the system theme fails 3 of them.
     - `ui:test` passes (253 tests). The README's Portal section mentions the toggle.
   - Description:
     - `App` keeps `theme: "light" | "dark" | null`, where `null` means "follow the system". The effective theme comes from `matchMedia("(prefers-color-scheme: dark)")` through `useSyncExternalStore`, so a system change is followed until the user toggles.
