@@ -132,7 +132,7 @@ Sections 2–4 stay inside one `<form>`, so the single key field still serves ev
 - **U18. Design tokens.**
   - All colors come from CSS custom properties, defined once in a single `:root` block in `styles.css`. Each color token holds both themes as `light-dark(<light>, <dark>)` _(decided 2026-11-27, replacing two per-theme blocks)_.
     - `:root` has `color-scheme: light dark`, so the system theme decides by default. U16's `[data-theme="light"]` and `[data-theme="dark"]` rules set `color-scheme`, and every token follows. That keeps U16 with no duplicated dark values.
-    - Browsers without `light-dark()` (before Chromium 123, Firefox 120 and Safari 17.5) drop the token colors and fall back to their defaults, so the text stays readable.
+    - The production build (Vite's Lightning CSS) compiles each `light-dark()` into a custom-property switch. The switch is set by the `prefers-color-scheme: dark` media query and by U16's `[data-theme]` rules, which come later and are more specific. So both themes and the toggle also work in browsers without `light-dark()`. The source stays `light-dark()`, which is what `tokens.test.ts` checks _(found at D4, 2026-11-27)_.
     - The color tokens are `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--control`, `--accent`, `--on-accent`, `--accent-soft`, `--danger`, `--danger-soft`, `--warn-text`, `--warn-bg`, `--focus` and `--backdrop`. `--backdrop` is the dialog backdrop; it's decorative, and no text sits on it.
   - Spacing, radii and font sizes are tokens too.
   - A test fails if `styles.css` has a color literal (`#…`, `rgb(`, `hsl(`, or a named color other than `transparent` and `currentColor`) outside the token block.

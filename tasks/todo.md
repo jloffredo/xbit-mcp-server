@@ -125,9 +125,17 @@ Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.
 
 ### Checkpoint V
 
-- [ ] The user looks at `ui:dev` against the compose stack (see the archived Checkpoint B notes), in both themes, both languages, and at phone and desktop width. Feedback is applied before D4.
+- [x] The user looks at `ui:dev` against the compose stack (see the archived Checkpoint B notes), in both themes, both languages, and at phone and desktop width. Feedback is applied before D4.
+  - **Result (2026-11-27):** the user reported that Checkpoint V passed, with no changes requested.
 
 - [ ] **Task D4: Image, visual review and close (U21, U22)** (S)
+  - **Progress (2026-11-27):**
+    - The compose stack is rebuilt. `GET /` has exactly the U12 CSP, and `/healthz` is OK.
+    - **Finding:** the production CSS doesn't contain `light-dark()`. Lightning CSS (Vite 8's CSS transformer) compiles it to a `--lightningcss-light`/`--lightningcss-dark` switch, set by the dark media query and by the `[data-theme]` rules.
+      - Checked in `dist/`: `:root[data-theme=dark]` sets the switch and `color-scheme`, and it comes after the media rule with higher specificity, so U16's override holds.
+      - The switch needs only CSS custom properties, so the themes now also work in browsers without `light-dark()`. U18's fallback note is corrected.
+      - The dev server serves the untransformed `light-dark()`, so Checkpoint V checked the source form. U22 on the compose stack checks the built form.
+    - The README's Portal section is still accurate, so it's unchanged.
   - Description:
     - Rebuild the compose stack, and check that `GET /` still has the U12 CSP and that the page loads with no CSP violations.
     - The user runs U22.
