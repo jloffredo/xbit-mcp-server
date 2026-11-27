@@ -71,7 +71,33 @@ Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.
   - Files: `portal-ui/src/{App,KeyForm,ResultPanel}.tsx`, `portal-ui/src/i18n/{messages,en,es}.ts`, `portal-ui/tests/layout.test.tsx`, and `portal-ui/tests/register.test.tsx` only if the help text changes the `aria-describedby` assertion
   - Depends on: none (done after D1)
 
-- [ ] **Task D3: Component styles (U20)** (M)
+- [x] **Task D3: Component styles (U20)** (M)
+  - **Result (2026-11-27):**
+    - **Stylesheet:** everything below the token block is rewritten, using tokens only. It covers:
+      - the header bar;
+      - cards, with the danger zone set apart by a danger border and heading;
+      - 40px buttons in four variants (`primary`, `secondary`, `danger`, `quiet`), with hover states and dimmed disabled buttons;
+      - a `:focus-visible` ring;
+      - inputs, with a 2px danger border when invalid;
+      - the result card tones;
+      - the warning callout;
+      - the status list as a two-column grid;
+      - the dialog;
+      - a layout below 480px that stacks the buttons and the status rows.
+      - Hover uses `filter: brightness()` on the primary button. No `color-mix()`, which the literal check would reject.
+      - There are no shadows: a shadow color would need a new token, and borders are enough.
+    - **`Icon.tsx`:** check, warning and alert icons as inline SVG (`aria-hidden`, `focusable="false"`, `currentColor`). The icons are in the account line, the URL warning callout and the error alert, and the text sits in a `<span>` beside the icon, so `textContent` assertions are unchanged.
+    - **Busy state:** the pressed button shows an `aria-hidden` spinner, which stops animating under `prefers-reduced-motion`. The "Working…" status is now `.sr-only`.
+    - **Variants elsewhere:** Copy is `primary`. In the dialog, Cancel is `secondary`, and the confirm button is `danger` for revoke and `primary` for reissue.
+    - **No existing test edited.**
+    - **4 new tests in `layout.test.tsx`:**
+      - only the busy button has the spinner, hidden from screen readers, and the button's name doesn't change;
+      - the URL result has its icons, a primary Copy and the callout;
+      - a status result and an error are CSP-safe, and the error reads exactly its text;
+      - the dialog's variants.
+      - After each flow, no element has a `style` attribute, every `<svg>` is hidden, and every button has a variant.
+    - **Mutation checks:** without `aria-hidden` on the icons, 2 tests fail; without it on the spinner, 1 fails.
+    - `ui:test` passes (311 tests, `check:build` ok).
   - Description:
     - **Styles:**
       - button variants at least 40px tall, with dimmed disabled states;

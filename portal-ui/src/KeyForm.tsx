@@ -49,6 +49,7 @@ export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
         void run(action, e.currentTarget);
       }}
     >
+      {busy === action && <span className="spinner" aria-hidden="true" />}
       {m[action]}
     </button>
   );
@@ -117,7 +118,7 @@ export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
       </section>
 
       {busy !== null && (
-        <p className="busy" role="status">
+        <p className="sr-only" role="status">
           {m.busy}
         </p>
       )}

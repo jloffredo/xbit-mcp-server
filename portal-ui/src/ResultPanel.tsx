@@ -1,5 +1,6 @@
 import type { ApiResult, Timestamps } from "./api";
 import { CopyField, type ClipboardLike } from "./CopyField";
+import { Icon } from "./Icon";
 import { errorText, formatDate, messagesFor, type Lang } from "./i18n";
 
 const TIMESTAMP_ORDER: (keyof Timestamps)[] = [
@@ -41,13 +42,19 @@ function Result({
   if (!result.ok) {
     return (
       <p className="error" role="alert">
-        {errorText(lang, result.error, result.retryAfterSec)}
+        <Icon name="alert" />
+        <span>{errorText(lang, result.error, result.retryAfterSec)}</span>
       </p>
     );
   }
 
   const body = result.body;
-  const account = <p>{m.account(body.username, body.dcmUserId)}</p>;
+  const account = (
+    <p className="account">
+      <Icon name="check" />
+      <span>{m.account(body.username, body.dcmUserId)}</span>
+    </p>
+  );
   switch (body.kind) {
     case "created":
     case "reissued":
@@ -61,7 +68,10 @@ function Result({
             url={body.mcpUrl}
             clipboard={clipboard}
           />
-          <p className="warning">{m.urlWarning}</p>
+          <p className="callout">
+            <Icon name="warning" />
+            <span>{m.urlWarning}</span>
+          </p>
         </>
       );
     case "updated":

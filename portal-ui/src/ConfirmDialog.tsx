@@ -68,12 +68,17 @@ export function ConfirmDialog({
       <h2 id={`${id}-title`}>{text.title}</h2>
       <p id={`${id}-body`}>{text.body}</p>
       <div className="actions">
-        <button ref={cancel} type="button" onClick={onCancel}>
+        <button
+          ref={cancel}
+          type="button"
+          data-variant="secondary"
+          onClick={onCancel}
+        >
           {m.cancel}
         </button>
         <button
           type="button"
-          className={action === "revoke" ? "danger" : undefined}
+          data-variant={action === "revoke" ? "danger" : "primary"}
           onClick={onConfirm}
         >
           {text.button}

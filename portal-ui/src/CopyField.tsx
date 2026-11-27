@@ -42,11 +42,12 @@ export function CopyField({ lang, url, clipboard }: CopyFieldProps) {
   return (
     <div className="copy-field">
       <label htmlFor={`${id}-url`}>{m.urlLabel}</label>
-      <div className="key-row">
+      <div className="field-row">
         <input
           id={`${id}-url`}
           ref={input}
           type="text"
+          className="mono"
           readOnly
           value={url}
           spellCheck={false}
@@ -56,6 +57,7 @@ export function CopyField({ lang, url, clipboard }: CopyFieldProps) {
         />
         <button
           type="button"
+          data-variant="primary"
           onClick={() => {
             void copy();
           }}
