@@ -12,7 +12,7 @@ Module `portal-ui` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABIL
 6. **Same origin only.** The UI calls `/api/v1/...` with relative URLs. It sends `Content-Type: application/json` and the body `{ "apiKey": "<key>" }`, with no credentials mode and no custom headers. The browser adds the same-origin `Origin`, which the transport accepts (H7).
 7. **Strict CSP on UI responses.** _(Decided 2026-11-26.)_ http-transport adds a fixed `Content-Security-Policy` to every response that `staticUi` sends (files and the SPA fallback), and to those only. `/mcp`, `/api` and the health endpoints don't change. The build therefore has no inline scripts, no inline styles and no `style=` attributes.
 8. **Native forms, with JavaScript required.** The page works without JavaScript only to the extent that it shows a short `<noscript>` notice. Inputs have no `name` attribute, and the CSP sets `form-action 'none'`. So if a form is ever submitted without the script, the browser can't put the key in a URL or a request.
-9. **Test tooling.** _(Decided 2026-11-26.)_ The dev dependencies of `portal-ui/` are `vitest`, `@vitest/coverage-v8`, `@testing-library/react`, `@testing-library/user-event` and `jsdom`. There's no Playwright and no browser e2e. The copy button and the CSP are checked by hand in the smoke test (Success Criterion 5).
+9. **Test tooling.** _(Decided 2026-11-26.)_ The dev dependencies of `portal-ui/` are `vitest`, `@vitest/coverage-v8`, `@testing-library/react`, `@testing-library/user-event` and `jsdom`. `typescript`, `@types/react` and `@types/react-dom` are dev dependencies too _(approved 2026-11-27)_. There's no Playwright and no browser e2e. The copy button and the CSP are checked by hand in the smoke test (Success Criterion 5).
 
 ## Objective
 
@@ -86,7 +86,7 @@ For `rate_limited` and `vault_unavailable`, the text includes the wait from `Ret
 
   `/mcp`, `/api/*`, `/healthz`, `/readyz` and the 404s for reserved paths don't carry it. All H12 headers still apply. This is tested in `tests/http/portal-mounts.test.ts` with a fixture UI directory.
 
-- **U13. The build fits the CSP.** `npm run ui:build` writes `portal-ui/dist/` with an `index.html` that has no inline `<script>` body, no `<style>` element, no `style=` attribute, no `on*=` attribute and no absolute `http(s):` URL. Its JS and CSS assets contain no `http://` or `https://` URLs except the SVG and XHTML namespace URIs React needs, and no `eval` or `new Function`. A check script, `npm --prefix portal-ui run check:build`, enforces this, and `ui:test` runs it after building.
+- **U13. The build fits the CSP.** `npm run ui:build` writes `portal-ui/dist/` with an `index.html` that has no inline `<script>` body, no `<style>` element, no `style=` attribute, no `on*=` attribute and no absolute `http(s):` URL. Its JS and CSS assets contain no `http://` or `https://` URLs except the XML namespace URIs React DOM carries (XHTML, SVG, MathML, XLink and the XML namespace) and its error-message base `https://react.dev/errors/<n>`, matched exactly, and no `eval` or `new Function`. None of these are fetched; they are strings in the bundle. A check script, `npm --prefix portal-ui run check:build`, enforces this, and `ui:test` runs it after building.
 - **U14. Accessibility.**
   - Every input has a visible `<label>`.
   - Buttons are real `<button>`s.

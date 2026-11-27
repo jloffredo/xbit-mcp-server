@@ -29,7 +29,17 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `src/http/static-ui.ts`, `tests/http/portal-mounts.test.ts`, `SPEC-http-transport.md`
   - Depends on: none
 
-- [ ] **Task 2: Scaffold `portal-ui/`, check the build, serve it under the CSP** (M)
+- [x] **Task 2: Scaffold `portal-ui/`, check the build, serve it under the CSP** (M)
+  - **Result (2026-11-27):**
+    - `typescript`, `@types/react` and `@types/react-dom` were approved by the user and added to spec assumption 9. Versions: React 19.3, Vite 8.4, Vitest 5.1, jsdom 31.
+    - `check:build` is split in two. `scripts/check-build-rules.mjs` holds the pure rules, which are typechecked and unit-tested on in-memory files (`tests/check-build.test.ts`, 14 cases). `scripts/check-build.mjs` is the CLI that reads `dist/`. The CLI was also run by hand on temporary directories with an inline `<script>` and with a `style=` attribute: both exit 1 and name the rule.
+    - The real React bundle contains `https://react.dev/errors/` and the MathML, XLink and XML namespace URIs, besides SVG. All of them are strings that are never fetched. U13 now lists them, matched exactly. A test caught that prefix matching let `http://www.w3.org/2000/svg.example.com` through.
+    - The dev proxy uses `changeOrigin` (Host) plus `headers: { origin }` instead of a `configure` hook, with the same effect. It's untested until Checkpoint B.
+    - `index.html` also sets `<meta name="referrer" content="no-referrer">`.
+    - The existing `.gitignore` and `.prettierignore` entries (`node_modules/`, `dist/`, `coverage/`) already match inside `portal-ui/`, so neither file changed.
+    - Results: `npm run ui:install && npm run ui:test` passes (15 tests, `check:build ok`). Root: typecheck, 687 tests and Prettier pass.
+    - Checkpoint A, curl part: there's a preview server (the real `securityHeaders` + `staticUi` over `portal-ui/dist`) because `dev:http` needs MySQL, which isn't reachable from the host. `GET /` and the JS asset carry exactly the U12 header.
+    - Checkpoint A, browser part: the user checked Chromium and Firefox, and neither console shows a CSP violation.
   - Description:
     - Create `portal-ui/package.json` with these scripts: `dev`, `build`, `typecheck`, `test`, `check:build`, and `ui-test`, which runs all of them in order.
       - Dependencies: `react` and `react-dom`.
@@ -58,7 +68,7 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 ### Checkpoint A
 
-- [ ] The shell page is served with the U12 CSP and shows no violations in two browsers. The test stack (TS, Vitest, jsdom and React) works.
+- [x] The shell page is served with the U12 CSP and shows no violations in two browsers. The test stack (TS, Vitest, jsdom and React) works.
 
 ---
 
