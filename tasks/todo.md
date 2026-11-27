@@ -74,7 +74,14 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 ## Phase 2: Features
 
-- [ ] **Task 3: `api.ts` and `validate.ts`** (M)
+- [x] **Task 3: `api.ts` and `validate.ts`** (M)
+  - **Result (2026-11-27):**
+    - `RegistrationResult` is a union on a `kind` field (`created`, `reissued`, `updated`, `revoked`, `status`). The status variants carry `registered`, and `registered: true` adds `timestamps`. Each guard checks both the HTTP status and the body: `created` must come with 201, the others with 200.
+    - `dcmUserId` must be a safe integer and `username` non-empty. `mcpUrl` must parse as an `http:` or `https:` URL. Timestamps must parse as dates, and `lastUsedAt` may be `null`.
+    - Error codes are matched against a `Set`, so `"constructor"` isn't taken as a known code. A body that fails to read counts as no body.
+    - Added `redirect: "error"` to the request, because following a redirect would resend the key. A redirect gives `network`.
+    - `Retry-After` must be whole seconds. `"30"` and `" 5 "` give a wait; `"soon"`, an HTTP date, `"1.5"`, `"-1"` and `""` don't.
+    - 71 new tests in `tests/api.test.ts`. `api.ts` and `validate.ts` have full line coverage, and `ui-test` passes.
   - Description:
     - `isPlausibleKey(s)`: 1–1024 characters, each from `!` to `~` (P7).
     - `callApi(action, apiKey, fetchFn)`:
