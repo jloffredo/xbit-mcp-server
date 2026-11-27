@@ -229,7 +229,11 @@ Any edit to an existing test is listed in the task result, with the reason. Test
   - Verify: `npm run ui:test`.
   - Files: `portal-ui/src/notice.ts`, `portal-ui/src/App.tsx`, `portal-ui/src/i18n/{messages,en,es}.ts`, `portal-ui/src/styles.css`, `portal-ui/tests/notice.test.tsx`, `SPEC-portal-ui.md`.
 
-- [ ] **Checkpoint A:** the three suites are green. You check the Compose stack at `https://localhost:8443` with `PORTAL_NOTICE=sandbox-demo` in en and es, light and dark, then once without the variable.
+- [x] **Checkpoint A:** the three suites are green. You check the Compose stack at `https://localhost:8443` with `PORTAL_NOTICE=sandbox-demo` in en and es, light and dark, then once without the variable.
+  - **Result (2026-11-27):**
+    - **Suites:** `npm test` 735, `npm run test:integration` 121 and `npm run ui:test` 322, all green.
+    - **With the notice:** the Compose stack was rebuilt with `PORTAL_NOTICE=sandbox-demo`. `/`, `/index.html` and a deep link each carried the tag once, with the CSP present. The user checked the notice in en and es, light and dark: "notice looks fine in both".
+    - **Without it:** the app was restarted with the variable unset. It was unset inside the container, no page carried the tag, and `/` was byte-identical to the built `index.html`.
 
 - ~~**Task E5: Kill-switch logic**~~: dropped in revision 1 (2026-11-27). The native Cloud Run spend cap replaces it (SPEC-exposure X11).
 
