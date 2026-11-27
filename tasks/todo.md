@@ -34,7 +34,24 @@ Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.
   - Files: `portal-ui/src/styles.css`, `portal-ui/tests/tokens.test.ts`
   - Depends on: none
 
-- [ ] **Task D2: Strings and structure (U17)** (M)
+- [x] **Task D2: Strings and structure (U17)** (M)
+  - **Result (2026-11-27):**
+    - **Strings:** the 5 new strings are in both tables, with the spec's wording.
+    - **`KeyForm`:** three `<section aria-labelledby>` regions with `<h2>` inside the one form. A small `button(action, variant)` helper replaces the old `ACTIONS` loop.
+    - **Key field description:** `aria-describedby` is `"<invalid-id> <help-id>"` when the inline error shows, and `"<help-id>"` otherwise.
+    - **Header:** an `app-header` bar, with the wordmark and intro in `.brand` and the toggles marked `data-variant="quiet"`.
+    - **Result:** wrapped in `.result-card[data-tone=success|error]`, inside the existing `aria-live` region.
+    - **Basic card and header CSS** using tokens only, so the structure is readable before D3. The `tokens.test.ts` literal check passes.
+    - **One existing test edited:** in `register.test.tsx` (U8), the `aria-describedby` assertion now checks that the error's id comes first, because the help text's id follows it. No other test changed, and the U17 tab order equals the old one.
+    - **`tests/layout.test.tsx`, 11 tests:**
+      - the regions in order, with headings (en and es) and their buttons;
+      - the button variants, and quiet toggles;
+      - the header before the form;
+      - the tab order;
+      - the help text as the key field's description (en and es), and the error then help when invalid;
+      - the result card tones, and the card placed after the form.
+    - **Mutation checks:** a primary Check status fails 1 test, and Delete moved into Manage fails 1 test.
+    - `ui:test` passes (307 tests).
   - Description:
     - Add the five new strings to `messages.ts`, `en.ts` and `es.ts` (`connectHeading`, `keyHelp`, `manageHeading`, `dangerHeading`, `dangerText`).
     - `KeyForm` renders:

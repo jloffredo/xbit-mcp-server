@@ -113,7 +113,8 @@ button[aria-busy="true"] {
   margin-top: 1.5rem;
 }
 
-.key-row {
+.key-row,
+.field-row {
   display: flex;
   gap: 0.5rem;
 }
@@ -179,16 +180,44 @@ dialog.confirm h2 {
   margin: 0 0 0.5rem;
 }
 
-.title-row {
+/* U17 structure; the full component styles come with D3. */
+.app-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--space-3);
 }
 
-.title-row h1 {
+.app-header h1 {
   margin: 0;
+}
+
+.app-header p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+}
+
+.card {
+  margin-top: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.card h2 {
+  font-size: var(--font-lg);
+  margin: 0 0 var(--space-3);
+}
+
+.help {
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
+
+.danger-zone {
+  border-color: var(--danger);
 }
 
 /* U16: the toggle overrides the system scheme; every token follows it. */

@@ -20,7 +20,14 @@ export interface ResultPanelProps {
 export function ResultPanel({ lang, result, clipboard }: ResultPanelProps) {
   return (
     <section className="result" aria-live="polite">
-      {result && <Result lang={lang} result={result} clipboard={clipboard} />}
+      {result && (
+        <div
+          className="result-card"
+          data-tone={result.ok ? "success" : "error"}
+        >
+          <Result lang={lang} result={result} clipboard={clipboard} />
+        </div>
+      )}
     </section>
   );
 }

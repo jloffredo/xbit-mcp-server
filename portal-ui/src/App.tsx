@@ -125,33 +125,35 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
 
   return (
     <main>
-      <header>
-        <div className="title-row">
+      <header className="app-header">
+        <div className="brand">
           <h1>{m.title}</h1>
-          <div className="toggles">
-            <button
-              type="button"
-              className="lang-toggle"
-              lang={lang === "en" ? "es" : "en"}
-              aria-label={m.switchLanguageLabel}
-              onClick={() => {
-                setLang((l) => (l === "en" ? "es" : "en"));
-              }}
-            >
-              {m.switchLanguage}
-            </button>
-            <button
-              type="button"
-              className="theme-toggle"
-              onClick={() => {
-                setChosenTheme(theme === "dark" ? "light" : "dark");
-              }}
-            >
-              {theme === "dark" ? m.lightTheme : m.darkTheme}
-            </button>
-          </div>
+          <p>{m.intro}</p>
         </div>
-        <p>{m.intro}</p>
+        <div className="toggles">
+          <button
+            type="button"
+            className="lang-toggle"
+            data-variant="quiet"
+            lang={lang === "en" ? "es" : "en"}
+            aria-label={m.switchLanguageLabel}
+            onClick={() => {
+              setLang((l) => (l === "en" ? "es" : "en"));
+            }}
+          >
+            {m.switchLanguage}
+          </button>
+          <button
+            type="button"
+            className="theme-toggle"
+            data-variant="quiet"
+            onClick={() => {
+              setChosenTheme(theme === "dark" ? "light" : "dark");
+            }}
+          >
+            {theme === "dark" ? m.lightTheme : m.darkTheme}
+          </button>
+        </div>
       </header>
       <KeyForm lang={lang} busy={busy} onAction={onAction} />
       <ResultPanel lang={lang} result={result} clipboard={clipboard} />

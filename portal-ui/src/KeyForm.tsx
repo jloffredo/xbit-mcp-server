@@ -18,8 +18,6 @@ export interface KeyFormProps {
   ) => Promise<void>;
 }
 
-const ACTIONS: Action[] = ["register", "status", "reissue", "revoke"];
-
 export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
   const m = messagesFor(lang);
   const id = useId();
@@ -38,6 +36,24 @@ export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
     }
   }
 
+  const button = (
+    action: Action,
+    variant: "primary" | "secondary" | "danger",
+  ) => (
+    <button
+      type="button"
+      data-variant={variant}
+      disabled={busy !== null}
+      aria-busy={busy === action}
+      onClick={(e) => {
+        void run(action, e.currentTarget);
+      }}
+    >
+      {m[action]}
+    </button>
+  );
+
+  // U17: one form, so the one key field serves all three sections.
   return (
     <form
       className="key-form"
@@ -46,51 +62,60 @@ export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
         e.preventDefault();
       }}
     >
-      <label htmlFor={`${id}-key`}>{m.keyLabel}</label>
-      <div className="key-row">
-        <input
-          id={`${id}-key`}
-          type={shown ? "text" : "password"}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          value={key}
-          aria-invalid={invalid}
-          aria-describedby={invalid ? `${id}-invalid` : undefined}
-          onChange={(e) => {
-            setKey(e.target.value);
-          }}
-        />
-        <button
-          type="button"
-          onClick={() => {
-            setShown((s) => !s);
-          }}
-        >
-          {shown ? m.hideKey : m.showKey}
-        </button>
-      </div>
-      {invalid && (
-        <p id={`${id}-invalid`} className="field-error" role="alert">
-          {m.keyInvalid}
-        </p>
-      )}
-      <div className="actions">
-        {ACTIONS.map((action) => (
+      <section className="card" aria-labelledby={`${id}-connect`}>
+        <h2 id={`${id}-connect`}>{m.connectHeading}</h2>
+        <label htmlFor={`${id}-key`}>{m.keyLabel}</label>
+        <div className="field-row">
+          <input
+            id={`${id}-key`}
+            type={shown ? "text" : "password"}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={key}
+            aria-invalid={invalid}
+            aria-describedby={
+              invalid ? `${id}-invalid ${id}-help` : `${id}-help`
+            }
+            onChange={(e) => {
+              setKey(e.target.value);
+            }}
+          />
           <button
-            key={action}
             type="button"
-            className={action === "revoke" ? "danger" : undefined}
-            disabled={busy !== null}
-            aria-busy={busy === action}
-            onClick={(e) => {
-              void run(action, e.currentTarget);
+            data-variant="quiet"
+            onClick={() => {
+              setShown((s) => !s);
             }}
           >
-            {m[action]}
+            {shown ? m.hideKey : m.showKey}
           </button>
-        ))}
-      </div>
+        </div>
+        {invalid && (
+          <p id={`${id}-invalid`} className="field-error" role="alert">
+            {m.keyInvalid}
+          </p>
+        )}
+        <p id={`${id}-help`} className="help">
+          {m.keyHelp}
+        </p>
+        {button("register", "primary")}
+      </section>
+
+      <section className="card" aria-labelledby={`${id}-manage`}>
+        <h2 id={`${id}-manage`}>{m.manageHeading}</h2>
+        <div className="actions">
+          {button("status", "secondary")}
+          {button("reissue", "secondary")}
+        </div>
+      </section>
+
+      <section className="card danger-zone" aria-labelledby={`${id}-danger`}>
+        <h2 id={`${id}-danger`}>{m.dangerHeading}</h2>
+        <p>{m.dangerText}</p>
+        {button("revoke", "danger")}
+      </section>
+
       {busy !== null && (
         <p className="busy" role="status">
           {m.busy}

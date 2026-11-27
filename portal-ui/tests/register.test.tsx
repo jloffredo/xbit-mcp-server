@@ -106,7 +106,10 @@ describe("U8: input before sending", () => {
       "Enter your DCM API key: up to 1024 characters, with no spaces or accented letters.",
     );
     expect(keyField().getAttribute("aria-invalid")).toBe("true");
-    expect(keyField().getAttribute("aria-describedby")).toBe(alert.id);
+    // The error comes first, then the help text (Amendment 1, U17).
+    expect(keyField().getAttribute("aria-describedby")?.split(" ")[0]).toBe(
+      alert.id,
+    );
     expect(calls).toHaveLength(0);
     expect(keyField().value).toBe("");
   });

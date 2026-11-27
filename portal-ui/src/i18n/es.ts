@@ -9,6 +9,14 @@ export const es: Messages = {
   darkTheme: "Tema oscuro",
   lightTheme: "Tema claro",
 
+  connectHeading: "Conectar",
+  keyHelp:
+    "Cada acción verifica tu clave con DCM. Al registrarte, se guarda cifrada en el servidor; esta página nunca la conserva.",
+  manageHeading: "Gestionar tu registro",
+  dangerHeading: "Zona de peligro",
+  dangerText:
+    "Al eliminarlo, tu URL deja de funcionar de inmediato y se borra la clave guardada.",
+
   keyLabel: "Clave de API de DCM",
   showKey: "Mostrar clave",
   hideKey: "Ocultar clave",

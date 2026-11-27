@@ -9,6 +9,13 @@ export const en: Messages = {
   darkTheme: "Dark theme",
   lightTheme: "Light theme",
 
+  connectHeading: "Connect",
+  keyHelp:
+    "Every action checks your key with DCM. Registering stores it encrypted on the server; this page never keeps it.",
+  manageHeading: "Manage your registration",
+  dangerHeading: "Danger zone",
+  dangerText: "Deleting stops your URL at once and removes your stored key.",
+
   keyLabel: "DCM API key",
   showKey: "Show key",
   hideKey: "Hide key",

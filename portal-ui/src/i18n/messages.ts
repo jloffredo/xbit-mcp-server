@@ -15,6 +15,13 @@ export interface Messages {
   darkTheme: string;
   lightTheme: string;
 
+  /** Amendment 1 (U17): section headings and help texts. */
+  connectHeading: string;
+  keyHelp: string;
+  manageHeading: string;
+  dangerHeading: string;
+  dangerText: string;
+
   keyLabel: string;
   showKey: string;
   hideKey: string;
