@@ -193,7 +193,29 @@ Any edit to an existing test is listed in the task result, with the reason. Test
   - Verify: the standard verify, plus `test:integration`.
   - Files: `src/http/config.ts`, `src/http/static-ui.ts`, `src/http/app.ts`, `tests/http/portal-notice.test.ts`, `tests/http/config.test.ts`, `deploy/compose.yaml`, `README.md`, `SPEC-http-transport.md`.
 
-- [ ] **Task E4: The notice in the UI (X16)** (S)
+- [x] **Task E4: The notice in the UI (X16)** (S)
+  - **Result (2026-11-27):**
+    - **`src/notice.ts`:** `readNotice(doc)` returns a kind from `NOTICE_KINDS` (`["sandbox-demo"]`) or `null`. The match is exact and case-sensitive, and the page never shows the meta tag's own text.
+    - **Messages:** a typed `notices: Record<NoticeKind, string>` in `Messages`, with the approved en and es texts.
+    - **`App`:** reads the notice once in a `useState` initializer, and renders `<p class="notice" role="note">` with the warning icon as the first child of `<main>`, before the header.
+    - **`.notice`:** uses `--warn-bg` and `--warn-text`, the pair U19 already tests. There are no new tokens or literals.
+    - **Spec pointer:** a short "Change from SPEC-exposure (X16)" section in `SPEC-portal-ui.md`.
+    - **Tests:** `tests/notice.test.tsx`, 11 tests:
+      - `readNotice` for a known kind, no meta tag, an unknown value, a different case, an empty value, and a missing `content` attribute;
+      - the exact en text, as a note before the `h1`, with a decorative icon;
+      - the exact es text;
+      - the language toggle switching it both ways;
+      - nothing rendered without a meta tag or with an unknown value.
+    - **Mutation checks:**
+
+      | Mutation                       | Failing tests |
+      | ------------------------------ | ------------- |
+      | No validation of the value     | 3             |
+      | English text only              | 2             |
+      | Notice placed after the header | 1             |
+
+    - **Existing tests edited:** none.
+    - **Verify:** `npm run ui:test` 322 passed (was 311), 100% of lines, and `check:build` ok.
   - Description:
     - Add `readNotice(doc)` in `portal-ui/src/notice.ts`, plus `m.notice` in `Messages`, en and es, with the approved wording.
     - `App` reads it once and renders `<p className="notice" role="note">` above the header.

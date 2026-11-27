@@ -98,6 +98,10 @@ For `rate_limited` and `vault_unavailable`, the text includes the wait from `Ret
 - **U15. Served by the image.** The Dockerfile builds `portal-ui` in its own stage, copies `portal-ui/dist` to `/app/portal-ui`, and sets `ENV PORTAL_UI_DIR=/app/portal-ui`. On the compose stack, `GET /` returns the page with the U12 CSP, `/api` works from it, and `/mcp/<token>` is unchanged.
 - **U16. Theme toggle.** _(Decided 2026-11-27.)_ The page starts in the system's color scheme (`prefers-color-scheme`) and follows changes to it. A toggle button in the header switches between light and dark for the current visit only. Like the language toggle, it names the theme it switches to: "Dark theme" / "Tema oscuro" while the page is light, "Light theme" / "Tema claro" while it is dark. It has no `aria-pressed`, because the label carries the state. It sets `data-theme` on `<html>`, and the stylesheet maps that to `color-scheme`, so every color still comes from CSS system colors. Nothing about the theme is stored, and no inline style is used.
 
+## Change from SPEC-exposure (X16): portal notice
+
+When the server sets `PORTAL_NOTICE` (SPEC-exposure X15), the page shows a fixed notice above the header, in the current language, as `<p role="note">` with the warning colors. Without the server's meta tag, or with a value the page doesn't know, it renders exactly as before. The texts and tests are specified in [`SPEC-exposure.md`](SPEC-exposure.md) X16.
+
 ## Amendment 1: visual design and layout (U17–U22)
 
 Status: **approved 2026-11-27; done 2026-11-27**. Plan (done, archived): [`tasks/archive/portal-ui-amendment-1-plan.md`](tasks/archive/portal-ui-amendment-1-plan.md). Asked for by the user after the module closed: the page looks plain and unbranded, and its layout has no hierarchy. Decided with the user: a clean product UI (not xBit/DCM branding), the system font stack kept, and one screen, better grouped. **Behavior doesn't change.** U1–U16 still hold exactly, and this amendment changes only markup structure, styles and a few new strings.

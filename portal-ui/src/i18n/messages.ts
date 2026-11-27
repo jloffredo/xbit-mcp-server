@@ -1,4 +1,5 @@
 import type { Timestamps, UiErrorCode } from "../api";
+import type { NoticeKind } from "../notice";
 
 /**
  * Every UI string (SPEC-portal-ui U11). Both tables are typed with this, so a
@@ -8,6 +9,8 @@ import type { Timestamps, UiErrorCode } from "../api";
 export interface Messages {
   title: string;
   intro: string;
+  /** SPEC-exposure X16: one text per notice kind the server can ask for. */
+  notices: Record<NoticeKind, string>;
   /** The toggle shows the other language, in that language. */
   switchLanguage: string;
   switchLanguageLabel: string;

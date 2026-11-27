@@ -4,6 +4,10 @@ export const es: Messages = {
   title: "xBit MCP portal",
   intro:
     "Pega tu clave de API de DCM para obtener tu URL de MCP personal o para administrar la que ya tienes.",
+  notices: {
+    "sandbox-demo":
+      "Servidor de demostración: usa solo el sandbox de DCM y cualquier registro puede borrarse en cualquier momento. Las claves del sandbox cambian cada día: registra la nueva clave y tu URL de MCP sigue siendo la misma.",
+  },
   switchLanguage: "English",
   switchLanguageLabel: "Switch to English",
   darkTheme: "Tema oscuro",

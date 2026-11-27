@@ -3,7 +3,9 @@ import { callApi, type Action, type ApiResult, type FetchFn } from "./api";
 import { ConfirmDialog, type ConfirmAction } from "./ConfirmDialog";
 import type { ClipboardLike } from "./CopyField";
 import { messagesFor, pickLanguage, type Lang } from "./i18n";
+import { Icon } from "./Icon";
 import { KeyForm } from "./KeyForm";
+import { readNotice } from "./notice";
 import { ResultPanel } from "./ResultPanel";
 import { useSystemTheme, type Theme } from "./theme";
 
@@ -38,6 +40,8 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
   const systemTheme = useSystemTheme();
   const [chosenTheme, setChosenTheme] = useState<Theme | null>(null);
   const theme = chosenTheme ?? systemTheme;
+  // X16: read once, before the first render, so the page never shifts.
+  const [notice] = useState(() => readNotice(document));
   const [busy, setBusy] = useState<Action | null>(null);
   const [result, setResult] = useState<ApiResult | null>(null);
   const [confirming, setConfirming] = useState<ConfirmAction | null>(null);
@@ -125,6 +129,12 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
 
   return (
     <main>
+      {notice && (
+        <p className="notice" role="note">
+          <Icon name="warning" />
+          <span>{m.notices[notice]}</span>
+        </p>
+      )}
       <header className="app-header">
         <div className="brand">
           <h1>{m.title}</h1>
