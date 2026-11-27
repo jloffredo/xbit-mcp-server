@@ -1,6 +1,14 @@
-import type { ApiResult } from "./api";
+import type { ApiResult, Timestamps } from "./api";
 import { CopyField, type ClipboardLike } from "./CopyField";
-import { errorText, messagesFor, type Lang } from "./i18n";
+import { errorText, formatDate, messagesFor, type Lang } from "./i18n";
+
+const TIMESTAMP_ORDER: (keyof Timestamps)[] = [
+  "createdAt",
+  "keyUpdatedAt",
+  "tokenIssuedAt",
+  "lastUsedAt",
+  "expiresAt",
+];
 
 export interface ResultPanelProps {
   lang: Lang;
@@ -57,8 +65,44 @@ function Result({
           <p className="hint">{m.updatedHint}</p>
         </>
       );
-    default:
-      // Status and revoke results arrive with Tasks 6 and 7.
-      return account;
+    case "revoked":
+      return (
+        <>
+          {account}
+          <p>{m.revoked}</p>
+        </>
+      );
+    case "status":
+      if (!body.registered) {
+        return (
+          <>
+            {account}
+            <p>{m.notRegistered}</p>
+            <p className="hint">{m.notRegisteredHint}</p>
+          </>
+        );
+      }
+      return (
+        <>
+          {account}
+          <dl className="timestamps">
+            {TIMESTAMP_ORDER.map((field) => {
+              const iso = body.timestamps[field];
+              return (
+                <div key={field}>
+                  <dt>{m.timestamps[field]}</dt>
+                  <dd>
+                    {iso === null ? (
+                      m.never
+                    ) : (
+                      <time dateTime={iso}>{formatDate(lang, iso)}</time>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </>
+      );
   }
 }

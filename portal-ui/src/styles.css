@@ -99,3 +99,42 @@ button[aria-busy="true"] {
   min-height: 1.5em;
   margin: 0.25rem 0 0;
 }
+
+.timestamps {
+  display: grid;
+  gap: 0.25rem;
+  margin: 1rem 0 0;
+}
+
+.timestamps div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.timestamps dt {
+  font-weight: 600;
+  min-width: 14rem;
+}
+
+.timestamps dd {
+  margin: 0;
+}
+
+dialog.confirm {
+  max-width: 28rem;
+  border: 2px solid CanvasText;
+  border-radius: 6px;
+  background: Canvas;
+  color: CanvasText;
+  padding: 1.25rem;
+}
+
+dialog.confirm::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+dialog.confirm h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.5rem;
+}

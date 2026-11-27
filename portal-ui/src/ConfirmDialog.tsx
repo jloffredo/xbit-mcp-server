@@ -1,0 +1,80 @@
+import { useEffect, useId, useRef } from "react";
+import { messagesFor, type Lang } from "./i18n";
+
+export type ConfirmAction = "reissue" | "revoke";
+
+export interface ConfirmDialogProps {
+  lang: Lang;
+  action: ConfirmAction;
+  onConfirm: () => void;
+  /** Cancel, Escape (the dialog's `cancel` event) or any other close. */
+  onCancel: () => void;
+}
+
+/**
+ * U4: a native modal <dialog>, opened on mount and closed on unmount. Focus
+ * starts on Cancel, the safe choice.
+ */
+export function ConfirmDialog({
+  lang,
+  action,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  const m = messagesFor(lang);
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (!el.open) el.showModal();
+    cancel.current?.focus();
+    return () => {
+      if (el.open) el.close();
+    };
+  }, []);
+
+  const text =
+    action === "reissue"
+      ? {
+          title: m.confirmReissueTitle,
+          body: m.confirmReissueBody,
+          button: m.confirmReissueButton,
+        }
+      : {
+          title: m.confirmRevokeTitle,
+          body: m.confirmRevokeBody,
+          button: m.confirmRevokeButton,
+        };
+
+  return (
+    <dialog
+      ref={dialog}
+      className="confirm"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-body`}
+      onCancel={(e) => {
+        // Escape: the parent closes the dialog by unmounting it.
+        e.preventDefault();
+        onCancel();
+      }}
+    >
+      <h2 id={`${id}-title`}>{text.title}</h2>
+      <p id={`${id}-body`}>{text.body}</p>
+      <div className="actions">
+        <button ref={cancel} type="button" onClick={onCancel}>
+          {m.cancel}
+        </button>
+        <button
+          type="button"
+          className={action === "revoke" ? "danger" : undefined}
+          onClick={onConfirm}
+        >
+          {text.button}
+        </button>
+      </div>
+    </dialog>
+  );
+}

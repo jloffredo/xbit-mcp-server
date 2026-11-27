@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callApi, type Action, type ApiResult, type FetchFn } from "./api";
+import { ConfirmDialog, type ConfirmAction } from "./ConfirmDialog";
 import type { ClipboardLike } from "./CopyField";
 import { messagesFor, pickLanguage, type Lang } from "./i18n";
 import { KeyForm } from "./KeyForm";
@@ -15,19 +16,36 @@ export interface AppProps {
   clipboard?: ClipboardLike | null;
 }
 
+/** A confirm in progress. The key lives here only while the dialog is open. */
+interface Pending {
+  action: ConfirmAction;
+  key: string;
+  /** Settles KeyForm's onAction, which then clears the field (U5). */
+  resolve: () => void;
+  opener: HTMLElement | null;
+}
+
+const needsConfirm = (action: Action): action is ConfirmAction =>
+  action === "reissue" || action === "revoke";
+
 export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
   const [lang] = useState<Lang>(() => pickLanguage(navigator.language));
   const [busy, setBusy] = useState<Action | null>(null);
   const [result, setResult] = useState<ApiResult | null>(null);
-  // U10: a ref, so a second click in the same tick can't start a request.
+  const [confirming, setConfirming] = useState<ConfirmAction | null>(null);
+  // U10: refs, so a second click in the same tick can't start a request.
   const inFlight = useRef(false);
+  const pending = useRef<Pending | null>(null);
   const mounted = useRef(false);
+  // U4: where focus goes back once the dialog and its request are done.
+  const focusAfter = useRef<HTMLElement | null>(null);
   const m = messagesFor(lang);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      pending.current = null;
     };
   }, []);
 
@@ -35,9 +53,16 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  const onAction = useCallback(
+  useEffect(() => {
+    // Only once the buttons are enabled again: a disabled one can't take focus.
+    if (busy === null && confirming === null && focusAfter.current) {
+      focusAfter.current.focus();
+      focusAfter.current = null;
+    }
+  }, [busy, confirming]);
+
+  const send = useCallback(
     async (action: Action, key: string) => {
-      if (inFlight.current) return;
       inFlight.current = true;
       setBusy(action);
       try {
@@ -51,6 +76,41 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
     [fetchFn],
   );
 
+  const onAction = useCallback(
+    async (action: Action, key: string) => {
+      if (inFlight.current || pending.current) return;
+      if (!needsConfirm(action)) {
+        await send(action, key);
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const opener =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        pending.current = { action, key, resolve, opener };
+        setConfirming(action);
+      });
+    },
+    [send],
+  );
+
+  const close = useCallback(
+    async (confirmed: boolean) => {
+      const p = pending.current;
+      if (!p) return;
+      pending.current = null; // the key leaves the ref on every close path
+      focusAfter.current = p.opener;
+      setConfirming(null);
+      try {
+        if (confirmed) await send(p.action, p.key);
+      } finally {
+        p.resolve();
+      }
+    },
+    [send],
+  );
+
   return (
     <main>
       <header>
@@ -59,6 +119,18 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
       </header>
       <KeyForm lang={lang} busy={busy} onAction={onAction} />
       <ResultPanel lang={lang} result={result} clipboard={clipboard} />
+      {confirming && (
+        <ConfirmDialog
+          lang={lang}
+          action={confirming}
+          onConfirm={() => {
+            void close(true);
+          }}
+          onCancel={() => {
+            void close(false);
+          }}
+        />
+      )}
     </main>
   );
 }

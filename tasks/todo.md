@@ -166,14 +166,28 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `portal-ui/src/KeyForm.tsx`, `portal-ui/src/App.tsx`, `portal-ui/src/ResultPanel.tsx`, `portal-ui/src/CopyField.tsx`, `portal-ui/tests/render-app.tsx` (+ `register.test.tsx`, `copy.test.tsx`)
   - Depends on: Tasks 3 and 4
 
-- [ ] **Task 6: Status** (S)
+- [x] **Task 6: Status** (S)
+  - **Result (2026-11-27):**
+    - `ResultPanel` renders the five timestamps as a `<dl>` in contract order. Each value is a `<time dateTime=iso>` formatted by `formatDate`, and `lastUsedAt: null` shows "Never", with no `<time>` element.
+    - `registered: false` shows the message and the hint. A body missing a timestamp shows the unexpected-response alert, and no account line or terms.
+    - 5 tests in `status.test.tsx`, Spanish included (`es-AR` date order).
   - Description: `ResultPanel` renders `registered: true` with the five labelled timestamps through `formatDate`, `lastUsedAt: null` as "Never", and `registered: false` with its hint.
   - Acceptance (**U3**): both shapes render. The time-zone label shows. "Never" shows for `null`. No timestamp field is invented when the body leaves one out (a 2xx body missing a field is `unexpected_response`, as in Task 3).
   - Verify: `npm --prefix portal-ui test -- tests/status.test.tsx`, then the standard verify
   - Files: `portal-ui/src/ResultPanel.tsx`, `portal-ui/tests/status.test.tsx`
   - Depends on: Task 5
 
-- [ ] **Task 7: Confirm dialog, reissue and revoke** (M)
+- [x] **Task 7: Confirm dialog, reissue and revoke** (M)
+  - **Result (2026-11-27):**
+    - `ConfirmDialog` mounts only while a confirm is pending. It calls `showModal()` on mount, closes on unmount and focuses Cancel.
+    - Its `cancel` event (Escape) calls `preventDefault` and counts as Cancel, so React stays the only thing that closes it.
+    - `App` holds `{ action, key, resolve, opener }` in one ref, cleared on every close path and on unmount. `resolve` settles KeyForm's `onAction`, whose `finally` empties the field.
+    - Focus goes back to the opener in an effect, once the dialog is gone and the request (if any) is done, because a disabled button can't take focus.
+    - A click on any action while a confirm is pending is ignored.
+    - `tests/setup.ts` shims `showModal` and `close`, because jsdom 31 has neither. Escape is tested by dispatching the `cancel` event. The focus trap and the backdrop are browser features, checked at Checkpoint B.
+    - Mutation checks, each failing tests: no focus on Cancel (2 tests); no pending guard (2); no focus return (6); no `preventDefault` on cancel (2); Cancel still sends (4).
+    - Flaky test fixed: the "Copied for 2 s" test used `shouldAdvanceTime`, and under full-suite load real time pushed the fake clock past 2000 ms. It now uses fully fake timers and clicks with `fireEvent`, because user-event's own timers stall under them. Five full runs in a row passed.
+    - 14 tests in `confirm.test.tsx`. `ui-test` passes (153 tests, 100% of lines).
   - Description:
     - `ConfirmDialog` is a native `<dialog>` opened with `showModal()`. Focus starts on Cancel. Confirm and Cancel are real buttons, and the `cancel` event (Escape) counts as Cancel.
     - `App` keeps the key in a ref only while the dialog is open, clears it on every close path and returns focus to the button that opened the dialog.

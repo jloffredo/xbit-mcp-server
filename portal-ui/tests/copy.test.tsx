@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { renderApp, type RenderAppOptions } from "./render-app";
 
@@ -24,9 +24,13 @@ const urlField = () => screen.getByLabelText<HTMLInputElement>("Your MCP URL");
 
 describe("U7: copy", () => {
   test("writes exactly the URL and shows Copied for 2 s", async () => {
-    const { user, clipboard } = await registered();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    await user.click(copyButton());
+    const { clipboard } = await registered();
+    // Fully fake from here; user-event's own timers would stall, so this one
+    // click goes through fireEvent.
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(copyButton());
+    });
 
     expect(clipboard.writeText).toHaveBeenCalledExactlyOnceWith(URL_1);
     expect(screen.getByText("Copied")).toBeDefined();
