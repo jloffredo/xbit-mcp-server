@@ -18,3 +18,84 @@ h1 {
   font-size: 1.5rem;
   margin: 0 0 0.5rem;
 }
+
+label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+input,
+button {
+  font: inherit;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid CanvasText;
+  border-radius: 4px;
+  background: Canvas;
+  color: CanvasText;
+}
+
+input[aria-invalid="true"] {
+  border-width: 2px;
+}
+
+button {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid CanvasText;
+  border-radius: 4px;
+  background: ButtonFace;
+  color: ButtonText;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+button[aria-busy="true"] {
+  outline: 2px dashed CanvasText;
+  outline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid Highlight;
+  outline-offset: 2px;
+}
+
+.key-form,
+.result {
+  margin-top: 1.5rem;
+}
+
+.key-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.danger {
+  font-weight: 600;
+}
+
+.field-error,
+.error,
+.warning {
+  font-weight: 600;
+}
+
+.copy-status {
+  min-height: 1.5em;
+  margin: 0.25rem 0 0;
+}

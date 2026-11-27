@@ -131,7 +131,18 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `portal-ui/src/i18n/en.ts`, `portal-ui/src/i18n/es.ts`, `portal-ui/src/i18n/index.ts`, `portal-ui/tests/i18n.test.ts`
   - Depends on: Task 2
 
-- [ ] **Task 5: Thin slice: key form, register, the URL shown once, copy** (M)
+- [x] **Task 5: Thin slice: key form, register, the URL shown once, copy** (M)
+  - **Result (2026-11-27):**
+    - `App` takes `fetchFn` and `clipboard`. `clipboard: null` means "no clipboard": `undefined` would fall back to `navigator.clipboard`, where user-event installs its own stub, so the "missing" case couldn't otherwise be tested.
+    - The results state is a plain `useState`, not a reducer. U10 is held by a ref, so a second click in the same tick can't start a request, and by `disabled` buttons. A mounted ref drops late responses.
+    - While busy, the form has `aria-busy`, the pressed button has `aria-busy="true"`, and a `role="status"` line says "Working…".
+    - Enter in the key field submits nothing. `onSubmit` only calls `preventDefault`.
+    - The URL field selects its text on focus.
+    - `ResultPanel` renders `created`, `reissued`, `updated` and errors. Status and revoke results show only the account line, until Tasks 6 and 7.
+    - Reissue and revoke call the API without confirming until Task 7. That's acceptable only because no image serves the UI yet (Task 10).
+    - The styles use CSS system colors only (`Canvas`, `CanvasText`, `ButtonFace`, `Highlight`), with no colors of our own, so they follow light and dark mode. Contrast is still checked by hand in Task 11.
+    - Mutation check: removing `setKey("")` from `finally` fails 6 tests.
+    - Tests: 15 in `register.test.tsx`, 5 in `copy.test.tsx`, and `ui-test` passes (134 tests). Coverage: 99.3% of lines, and the only line left uncovered is the placeholder branch.
   - Description:
     - `KeyForm`:
       - a labelled password input, with `autoComplete="off"`, `spellCheck={false}` and no `name`;
