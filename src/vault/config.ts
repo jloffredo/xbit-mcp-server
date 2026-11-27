@@ -17,7 +17,21 @@ export interface VaultDbConfig {
   database: string;
   tls: VaultDbTls;
   poolSize: number;
+  /**
+   * A13: a pooled connection idle longer than this, or first seen longer ago
+   * than maxLifetimeSeconds, is destroyed instead of used. Absent for
+   * db:migrate, which uses one short-lived connection; the store then uses
+   * DB_POOL_DEFAULTS.
+   */
+  maxIdleSeconds?: number;
+  maxLifetimeSeconds?: number;
 }
+
+/** SPEC-key-vault A15 defaults, below TiDB Starter's 340 s idle and 30 min limits. */
+export const DB_POOL_DEFAULTS = {
+  maxIdleSeconds: 240,
+  maxLifetimeSeconds: 1500,
+} as const;
 
 export interface VaultConfig {
   db: VaultDbConfig;
@@ -140,15 +154,22 @@ const inactivityField = {
   VAULT_INACTIVITY_DAYS: intInRange(1, 3650).optional(),
 };
 
+/** A15: read by the server, vault:purge-inactive and vault:rekey, not db:migrate. */
+const poolFields = {
+  VAULT_DB_MAX_IDLE_SECONDS: intInRange(1, 86_400).optional(),
+  VAULT_DB_MAX_LIFETIME_SECONDS: intInRange(60, 86_400).optional(),
+};
+
 const DbEnvSchema = z.object(dbFields).superRefine(checkTlsCombination);
 
 const PurgeEnvSchema = z
-  .object({ ...dbFields, ...inactivityField })
+  .object({ ...dbFields, ...poolFields, ...inactivityField })
   .superRefine(checkTlsCombination);
 
 const EnvSchema = z
   .object({
     ...dbFields,
+    ...poolFields,
     VAULT_MASTER_KEYS: MasterKeys,
     ...inactivityField,
   })
@@ -168,6 +189,23 @@ function parseOrThrow<T>(
     );
   }
   return parsed.data;
+}
+
+type PoolEnv = {
+  VAULT_DB_MAX_IDLE_SECONDS?: number | undefined;
+  VAULT_DB_MAX_LIFETIME_SECONDS?: number | undefined;
+};
+
+/** The DB settings plus A13's limits, for the long-lived pool. */
+function toPoolDbConfig(
+  e: z.infer<typeof DbEnvSchema> & PoolEnv,
+): VaultDbConfig {
+  const db = toDbConfig(e);
+  db.maxIdleSeconds =
+    e.VAULT_DB_MAX_IDLE_SECONDS ?? DB_POOL_DEFAULTS.maxIdleSeconds;
+  db.maxLifetimeSeconds =
+    e.VAULT_DB_MAX_LIFETIME_SECONDS ?? DB_POOL_DEFAULTS.maxLifetimeSeconds;
+  return db;
 }
 
 function toDbConfig(e: z.infer<typeof DbEnvSchema>): VaultDbConfig {
@@ -190,7 +228,7 @@ export function loadVaultConfig(
 ): VaultConfig {
   const e = parseOrThrow(EnvSchema, env);
   return {
-    db: toDbConfig(e),
+    db: toPoolDbConfig(e),
     masterKeys: e.VAULT_MASTER_KEYS,
     inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180,
   };
@@ -201,7 +239,10 @@ export function loadVaultPurgeConfig(
   env: Record<string, string | undefined> = process.env,
 ): { db: VaultDbConfig; inactivityDays: number } {
   const e = parseOrThrow(PurgeEnvSchema, env);
-  return { db: toDbConfig(e), inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180 };
+  return {
+    db: toPoolDbConfig(e),
+    inactivityDays: e.VAULT_INACTIVITY_DAYS ?? 180,
+  };
 }
 
 /** Only the VAULT_DB_* settings, for db:migrate, which never needs the master keys. */

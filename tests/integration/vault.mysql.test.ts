@@ -8,6 +8,10 @@ import {
   createMysqlVaultStore,
   VaultUnavailableError,
 } from "../../src/vault/index.js";
+import {
+  applyMigrations,
+  DEFAULT_MIGRATIONS_DIR,
+} from "../../src/vault/migrations.js";
 import { createVaultPool } from "../../src/vault/mysql-connect.js";
 import type { AuditEvent } from "../../src/vault/store.js";
 import { runVaultContract } from "../vault/vault-contract.js";
@@ -140,5 +144,92 @@ describe("MySQL store specifics", () => {
       VaultUnavailableError,
     );
     await expect(vault.status(7)).rejects.toThrow(VaultUnavailableError);
+  });
+});
+
+describe("Amendment 1: stale pooled connections", () => {
+  const masterKeys = parseMasterKeyRing(
+    `1:${randomBytes(32).toString("base64")}`,
+  );
+
+  /** A migrated throwaway database, so the store's connections are the only ones on it. */
+  async function isolated(opts: { maxIdleSeconds?: number } = {}) {
+    const db = await freshDatabase();
+    const watcher = await db.connect({ multipleStatements: true });
+    await applyMigrations(watcher, DEFAULT_MIGRATIONS_DIR);
+    const store = await createMysqlVaultStore({ ...db.config, ...opts });
+    const vault = createKeyVault({ store, masterKeys, inactivityDays: 180 });
+    /** Connection ids the store holds open on its database, watcher excluded. */
+    const storeConnections = async () => {
+      const [rows] = await watcher.query<RowDataPacket[]>(
+        `SELECT ID AS id FROM information_schema.PROCESSLIST
+          WHERE DB = DATABASE() AND ID <> CONNECTION_ID() ORDER BY ID`,
+      );
+      return rows.map((r) => Number(r["id"]));
+    };
+    return {
+      vault,
+      storeConnections,
+      kill: async (id: number) => {
+        await watcher.query("KILL CONNECTION ?", [id]);
+      },
+      done: async () => {
+        await vault.close().catch(() => {});
+        await watcher.end();
+        await db.drop();
+      },
+    };
+  }
+
+  it("A13/A14: recovers after the server kills its pooled connection", async () => {
+    const t = await isolated();
+    try {
+      const created = await t.vault.upsertKey(7, "key-one");
+      if (created.status !== "created") throw new Error("expected created");
+      const before = await t.storeConnections();
+      expect(before).toHaveLength(1);
+      await t.kill(before[0]!);
+
+      await expect(t.vault.resolve(created.token)).resolves.toMatchObject({
+        dcmUserId: 7,
+        apiKey: "key-one",
+      });
+      await expect(t.vault.upsertKey(7, "key-two")).resolves.toMatchObject({
+        status: "updated",
+      });
+      const after = await t.storeConnections();
+      expect(after).toHaveLength(1);
+      expect(after[0]).not.toBe(before[0]);
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("A13: an operation after the idle limit runs on a new connection", async () => {
+    const t = await isolated({ maxIdleSeconds: 1 });
+    try {
+      await t.vault.status(7);
+      const before = await t.storeConnections();
+      expect(before).toHaveLength(1);
+      await new Promise((r) => setTimeout(r, 1_100));
+      await t.vault.status(7);
+      const after = await t.storeConnections();
+      expect(after).toHaveLength(1);
+      expect(after[0]).not.toBe(before[0]);
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("A13: an operation within the idle limit reuses the connection", async () => {
+    const t = await isolated({ maxIdleSeconds: 60 });
+    try {
+      await t.vault.status(7);
+      const before = await t.storeConnections();
+      await t.vault.status(7);
+      expect(await t.storeConnections()).toEqual(before);
+    } finally {
+      await t.done();
+    }
   });
 });

@@ -48,6 +48,8 @@ describe("loadVaultConfig", () => {
       database: "xbit_vault",
       tls: { mode: "required" },
       poolSize: 10,
+      maxIdleSeconds: 240,
+      maxLifetimeSeconds: 1500,
     });
     expect(config.masterKeys.activeId).toBe(1);
     expect(config.inactivityDays).toBe(180);
@@ -125,8 +127,42 @@ describe("loadVaultConfig", () => {
     ["VAULT_INACTIVITY_DAYS", "3651"],
     ["VAULT_INACTIVITY_DAYS", "1.5"],
     ["VAULT_INACTIVITY_DAYS", ""],
+    ["VAULT_DB_MAX_IDLE_SECONDS", "0"],
+    ["VAULT_DB_MAX_IDLE_SECONDS", "86401"],
+    ["VAULT_DB_MAX_IDLE_SECONDS", "4m"],
+    ["VAULT_DB_MAX_LIFETIME_SECONDS", "59"],
+    ["VAULT_DB_MAX_LIFETIME_SECONDS", "86401"],
+    ["VAULT_DB_MAX_LIFETIME_SECONDS", ""],
   ])("rejects %s=%j", (name, value) => {
     expect(errorText({ ...base, [name]: value })).toContain(`- ${name} `);
+  });
+
+  it("A15: reads the pool limits at their range edges", () => {
+    const low = loadVaultConfig({
+      ...base,
+      VAULT_DB_MAX_IDLE_SECONDS: "1",
+      VAULT_DB_MAX_LIFETIME_SECONDS: "60",
+    });
+    expect(low.db.maxIdleSeconds).toBe(1);
+    expect(low.db.maxLifetimeSeconds).toBe(60);
+    const high = loadVaultConfig({
+      ...base,
+      VAULT_DB_MAX_IDLE_SECONDS: "86400",
+      VAULT_DB_MAX_LIFETIME_SECONDS: "86400",
+    });
+    expect(high.db.maxIdleSeconds).toBe(86400);
+    expect(high.db.maxLifetimeSeconds).toBe(86400);
+  });
+
+  it("A15: never echoes a bad pool limit", () => {
+    const text = errorText({
+      ...base,
+      VAULT_DB_MAX_IDLE_SECONDS: "CANARY",
+      VAULT_DB_MAX_LIFETIME_SECONDS: "CANARY",
+    });
+    expect(text).toContain("- VAULT_DB_MAX_IDLE_SECONDS ");
+    expect(text).toContain("- VAULT_DB_MAX_LIFETIME_SECONDS ");
+    expect(text).not.toContain("CANARY");
   });
 
   it("rejects a CA when TLS is off", () => {
@@ -202,6 +238,16 @@ describe("loadVaultDbConfig (used by db:migrate)", () => {
     ).not.toThrow();
   });
 
+  it("A15: ignores the pool limits, which only the long-lived pool uses", () => {
+    const db = loadVaultDbConfig({
+      VAULT_DB_URL: DB_URL,
+      VAULT_DB_MAX_IDLE_SECONDS: "garbage",
+      VAULT_DB_MAX_LIFETIME_SECONDS: "garbage",
+    });
+    expect(db.maxIdleSeconds).toBeUndefined();
+    expect(db.maxLifetimeSeconds).toBeUndefined();
+  });
+
   it("reports only DB problems", () => {
     let text = "";
     try {
@@ -226,6 +272,19 @@ describe("loadVaultPurgeConfig (used by vault:purge-inactive)", () => {
     expect(config.db.database).toBe("xbit_vault");
     expect(config.inactivityDays).toBe(30);
     expect(Object.keys(config).sort()).toEqual(["db", "inactivityDays"]);
+  });
+
+  it("A15: reads the pool limits too, with the app's defaults", () => {
+    expect(loadVaultPurgeConfig({ VAULT_DB_URL: DB_URL }).db).toMatchObject({
+      maxIdleSeconds: 240,
+      maxLifetimeSeconds: 1500,
+    });
+    expect(
+      loadVaultPurgeConfig({
+        VAULT_DB_URL: DB_URL,
+        VAULT_DB_MAX_IDLE_SECONDS: "30",
+      }).db.maxIdleSeconds,
+    ).toBe(30);
   });
 
   it("defaults inactivity to 180 days, matching the app", () => {

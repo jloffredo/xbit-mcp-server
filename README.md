@@ -173,14 +173,16 @@ The vault stores each DCM user's API key, encrypted, behind a private capability
 
 ### Vault configuration
 
-| Variable                | Needed by                      | Description                                                                                                       |
-| ----------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `VAULT_DB_URL`          | all                            | `mysql://user:pass@host:3306/dbname`. Percent-encode special characters in the password. No query string.         |
-| `VAULT_DB_TLS`          | all                            | `required` (default) or `off`. Keep `required` in production, even on a private network.                          |
-| `VAULT_DB_TLS_CA`       | all                            | Path to a PEM CA bundle, if the MySQL certificate comes from a private CA. The certificate is always verified.    |
-| `VAULT_DB_POOL_SIZE`    | server                         | Connection pool size (default `10`)                                                                               |
-| `VAULT_INACTIVITY_DAYS` | server, `vault:purge-inactive` | Days without use before an entry expires and its URL stops working (default `180`)                                |
-| `VAULT_MASTER_KEYS`     | server, `vault:rekey`          | `id:base64key[,id:base64key…]`. The first key encrypts; the others only decrypt. Ids are unique integers 1–65535. |
+| Variable                        | Needed by                                     | Description                                                                                                                                                                              |
+| ------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VAULT_DB_URL`                  | all                                           | `mysql://user:pass@host:3306/dbname`. Percent-encode special characters in the password. No query string.                                                                                |
+| `VAULT_DB_TLS`                  | all                                           | `required` (default) or `off`. Keep `required` in production, even on a private network.                                                                                                 |
+| `VAULT_DB_TLS_CA`               | all                                           | Path to a PEM CA bundle, if the MySQL certificate comes from a private CA. The certificate is always verified.                                                                           |
+| `VAULT_DB_POOL_SIZE`            | server                                        | Connection pool size (default `10`)                                                                                                                                                      |
+| `VAULT_DB_MAX_IDLE_SECONDS`     | server, `vault:purge-inactive`, `vault:rekey` | A pooled connection idle longer than this is closed instead of reused (default `240`, range 1–86400). Keep it below the database's or network's idle cutoff (TiDB Cloud Starter: 340 s). |
+| `VAULT_DB_MAX_LIFETIME_SECONDS` | server, `vault:purge-inactive`, `vault:rekey` | A pooled connection older than this is closed instead of reused (default `1500`, range 60–86400)                                                                                         |
+| `VAULT_INACTIVITY_DAYS`         | server, `vault:purge-inactive`                | Days without use before an entry expires and its URL stops working (default `180`)                                                                                                       |
+| `VAULT_MASTER_KEYS`             | server, `vault:rekey`                         | `id:base64key[,id:base64key…]`. The first key encrypts; the others only decrypt. Ids are unique integers 1–65535.                                                                        |
 
 `db:migrate` and `vault:purge-inactive` never read `VAULT_MASTER_KEYS`, so don't give it to them. None of the commands prints the DB password, a key or a token.
 

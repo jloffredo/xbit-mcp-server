@@ -72,7 +72,36 @@ Any edit to an existing test is listed in the task result, with the reason. Test
   - Verify: the result lists a source for every figure in the spec's "Platform choice" table and in X17.
   - Files: `tasks/todo.md`, and `SPEC-exposure.md` only if a figure needs correcting.
 
-- [ ] **Task K1: key-vault Amendment 1, stale pooled connections (A13–A15)** (M)
+- [x] **Task K1: key-vault Amendment 1, stale pooled connections (A13–A15)** (M)
+  - **Result (2026-11-27):**
+    - **`MysqlVaultStore`:**
+      - Every operation now takes its connection through `#acquire`. That checks idle time (since the last release) and age (since first seen), using a `WeakMap` keyed on mysql2's inner connection. A stale connection is destroyed, which also takes it out of the pool.
+      - Reads, `ping` and `touch` go through `#withConnection` with one retry. `reencrypt` has no retry.
+      - `#transaction` notes when `COMMIT` has been sent, retries a lost connection once only before that point, and keeps the deadlock and duplicate-key retries as they were.
+      - Any error mysql2 marks `fatal` destroys the connection, but only the four A14 codes are retried.
+    - **Config:**
+      - `VAULT_DB_MAX_IDLE_SECONDS` and `VAULT_DB_MAX_LIFETIME_SECONDS` are read for the server and for purge/rekey through `loadVaultConfig` and `loadVaultPurgeConfig`. `loadVaultDbConfig` (migrate) ignores them.
+      - The defaults live in the exported `DB_POOL_DEFAULTS` (240 s, 1500 s). The store uses them too when a config has no limits, as with the test helpers' literals.
+    - **Tests:**
+      - `tests/vault/mysql-store.unit.test.ts` (22 tests, fake pool, injected clock): A13 by idle time, by age, and from release time; A14 for each of the 4 codes and each repeatable read; a second failure; a non-connection error; a fatal error with another code; `reencrypt`; a transaction lost at `BEGIN`, before `COMMIT` and during `COMMIT`; a repeat that fails too; deadlock retries unchanged.
+      - `config.test.ts`: 10 new cases.
+      - Integration: 3 new tests on an isolated fresh database:
+        - a `KILL CONNECTION`, then `resolve` and `upsertKey` succeed on a new connection id;
+        - after the idle limit (1 s), a new connection is used;
+        - within the limit, the connection is reused.
+    - **Mutation checks**, each restored after:
+
+      | Mutation                       | Failing tests                          |
+      | ------------------------------ | -------------------------------------- |
+      | No staleness check             | 2 unit, plus the integration idle test |
+      | Retry after `COMMIT`           | 1                                      |
+      | `reencrypt` retried            | 1                                      |
+      | A second retry allowed         | 1                                      |
+      | `release` instead of `destroy` | 17                                     |
+
+    - **One honest limit:** the `KILL` integration test also passes without A13. mysql2 removes a connection that the server closes cleanly (it gets the `end` event before the next query). So that test proves recovery, and the unit tests prove the retry logic. The real silent drop (TiDB's 340 s) is E2's slow test, run with a high idle limit so that only A14 can save it.
+    - **Existing test edited:** `config.test.ts` "parses a minimal env with defaults" now expects the two new default fields in `config.db`.
+    - **Verify:** `typecheck` ok; `npm test -- --coverage` 719 passed (was 687); `npm run test:integration -- --coverage` 121 passed, `mysql-store.ts` at 92.8% of lines; `build` ok; Prettier ok.
   - Description:
     - In `MysqlVaultStore`, route every query through one helper that:
       - takes a connection with `getConnection`;
@@ -103,7 +132,7 @@ Any edit to an existing test is listed in the task result, with the reason. Test
     - Add the external-DB mode to `tests/integration/global-setup.ts`, plus whatever `db.ts` needs. It's controlled by `VAULT_TEST_EXTERNAL_DB_URL` and `VAULT_TEST_EXTERNAL_ROOT_URL`.
     - Skip the Docker-only tests in that mode, each one named.
     - Add the concurrent double `db:migrate` check, if it's not already covered.
-    - Add the 360 s idle test, which runs only with `VAULT_TEST_SLOW=1`.
+    - Add the 360 s idle tests, which run only with `VAULT_TEST_SLOW=1`: one with the default idle limit (A13 handles it), and one with `VAULT_DB_MAX_IDLE_SECONDS=3600` (only A14 can handle it).
     - You create a TiDB Starter instance in AWS `us-east-1`, with no payment method, and put the two URLs in a scratchpad env file. I run the suite with them loaded from the file.
   - Acceptance:
     - The suite passes against TiDB, with TLS verified, including A13–A14.
