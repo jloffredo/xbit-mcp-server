@@ -1,11 +1,51 @@
+/*
+ * Design tokens (SPEC-portal-ui U18, U19). The only place colors are written.
+ * Each color is light-dark(<light>, <dark>) and follows color-scheme, which
+ * the system sets, or U16's [data-theme] rules below. tests/tokens.test.ts
+ * checks every text and control pairing for contrast in both themes.
+ */
 :root {
   color-scheme: light dark;
+
+  --bg: light-dark(#f3f5f8, #0e131a);
+  --surface: light-dark(#ffffff, #161d26);
+  --text: light-dark(#1a2230, #e6ebf2);
+  --muted: light-dark(#4b5563, #a6b0bd);
+  --border: light-dark(#d5dae1, #2b3542);
+  --control: light-dark(#7c8694, #6f7b8b);
+  --accent: light-dark(#1d5bbf, #79aefc);
+  --on-accent: light-dark(#ffffff, #0b1424);
+  --accent-soft: light-dark(#e8f0fc, #17263d);
+  --danger: light-dark(#b42318, #ff8f86);
+  --danger-soft: light-dark(#fdeceb, #3a1b1b);
+  --warn-text: light-dark(#7a4500, #ffd69c);
+  --warn-bg: light-dark(#fff4e0, #33260f);
+  --focus: light-dark(#1d5bbf, #79aefc);
+  --backdrop: light-dark(rgb(16 24 40 / 0.45), rgb(0 0 0 / 0.6));
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --font-sm: 0.875rem;
+  --font-md: 1rem;
+  --font-lg: 1.15rem;
+  --font-xl: 1.5rem;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
 
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--text);
 }
 
 main {
@@ -34,10 +74,10 @@ input {
   flex: 1;
   min-width: 0;
   padding: 0.4rem 0.5rem;
-  border: 1px solid CanvasText;
-  border-radius: 4px;
-  background: Canvas;
-  color: CanvasText;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
 }
 
 input[aria-invalid="true"] {
@@ -46,10 +86,10 @@ input[aria-invalid="true"] {
 
 button {
   padding: 0.4rem 0.8rem;
-  border: 1px solid CanvasText;
-  border-radius: 4px;
-  background: ButtonFace;
-  color: ButtonText;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -59,12 +99,12 @@ button:disabled {
 }
 
 button[aria-busy="true"] {
-  outline: 2px dashed CanvasText;
+  outline: 2px dashed var(--muted);
   outline-offset: 2px;
 }
 
 :focus-visible {
-  outline: 3px solid Highlight;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -123,15 +163,15 @@ button[aria-busy="true"] {
 
 dialog.confirm {
   max-width: 28rem;
-  border: 2px solid CanvasText;
-  border-radius: 6px;
-  background: Canvas;
-  color: CanvasText;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
   padding: 1.25rem;
 }
 
 dialog.confirm::backdrop {
-  background: rgb(0 0 0 / 0.5);
+  background: var(--backdrop);
 }
 
 dialog.confirm h2 {
@@ -151,7 +191,7 @@ dialog.confirm h2 {
   margin: 0;
 }
 
-/* U16: the toggle overrides the system scheme; system colors follow it. */
+/* U16: the toggle overrides the system scheme; every token follows it. */
 :root[data-theme="light"] {
   color-scheme: light;
 }

@@ -6,7 +6,17 @@ Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.
 
 ---
 
-- [ ] **Task D1: Tokens and the contrast test (U18, U19)** (S)
+- [x] **Task D1: Tokens and the contrast test (U18, U19)** (S)
+  - **Result (2026-11-27):**
+    - **Tokens:** one `:root` block with 15 color tokens as `light-dark()`. The approved light-dark decision is now in U18.
+    - **New `--backdrop` token** for the dialog backdrop (`rgb(… / alpha)` in each theme). It's decorative, so it isn't in the contrast table.
+    - **Spacing, radius, font-size and monospace-stack tokens** were added, but aren't used much until D3.
+    - **System colors replaced:** every one in the old rules (`Canvas`, `CanvasText`, `ButtonFace`, `Highlight`) is now a token. The layout is unchanged.
+    - **Fix: Vitest returned an empty string for `styles.css?raw`.** Vitest empties CSS modules by default. `vitest.config.ts` now has `css: { include: [/styles\.css/] }`, so no `readFileSync` fallback was needed.
+    - **U19 pairings widened** to every background that text or a control sits on: muted labels on the success tint, and focus rings on both tints. The spec's ratio table is corrected to the real worst cases, all passing: muted 6.6, control 3.4 (on `bg`), focus 5.5.
+    - **`tests/tokens.test.ts`, 43 tests:** the token set, the contrast pairings in both themes, the WCAG reference values (21:1, and `#767676` at 4.54:1), and a literal scan with a self-test for each kind of literal.
+    - **Mutation checks:** `--muted` light set to `#9aa3ae` fails 3 contrast tests; adding `color: #333` fails the literal check.
+    - `ui:test` passes (296 tests).
   - Description:
     - Rewrite the top of `styles.css`:
       - One `:root` block with the 14 color tokens as `light-dark(light, dark)`, using the U19 values.

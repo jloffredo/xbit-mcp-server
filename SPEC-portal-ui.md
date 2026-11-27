@@ -130,34 +130,41 @@ Sections 2–4 stay inside one `<form>`, so the single key field still serves ev
   - Tab order: language toggle, theme toggle, key field, show/hide, Get my MCP URL, Check status, Get a new URL, Delete, then the result's controls.
   - Tested with role queries (`region`, `heading`). The test checks the button variants through a `data-variant` attribute, not class names.
 - **U18. Design tokens.**
-  - All colors come from CSS custom properties, defined once per theme in `styles.css`.
-    - Light is the default.
-    - Dark applies under `@media (prefers-color-scheme: dark)` unless `[data-theme="light"]`, and always under `[data-theme="dark"]`. That keeps U16.
-    - The tokens are `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--control`, `--accent`, `--on-accent`, `--accent-soft`, `--danger`, `--danger-soft`, `--warn-text`, `--warn-bg` and `--focus`.
+  - All colors come from CSS custom properties, defined once in a single `:root` block in `styles.css`. Each color token holds both themes as `light-dark(<light>, <dark>)` _(decided 2026-11-27, replacing two per-theme blocks)_.
+    - `:root` has `color-scheme: light dark`, so the system theme decides by default. U16's `[data-theme="light"]` and `[data-theme="dark"]` rules set `color-scheme`, and every token follows. That keeps U16 with no duplicated dark values.
+    - Browsers without `light-dark()` (before Chromium 123, Firefox 120 and Safari 17.5) drop the token colors and fall back to their defaults, so the text stays readable.
+    - The color tokens are `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--control`, `--accent`, `--on-accent`, `--accent-soft`, `--danger`, `--danger-soft`, `--warn-text`, `--warn-bg`, `--focus` and `--backdrop`. `--backdrop` is the dialog backdrop; it's decorative, and no text sits on it.
   - Spacing, radii and font sizes are tokens too.
-  - A test fails if `styles.css` has a color literal (`#…`, `rgb(`, `hsl(`, or a named color other than `transparent` and `currentColor`) outside the two token blocks.
-- **U19. Contrast is checked by a test.** The test reads both token blocks from `styles.css` and computes WCAG contrast:
-  - At least 4.5:1 for each text pairing: `text` and `muted` on `surface` and on `bg`; `on-accent` on `accent`; `accent` and `danger` on `surface` and on their soft tints; `warn-text` on `warn-bg`.
-  - At least 3:1 for `control` (input and button borders) and for `focus`, on `surface` and on `bg`.
+  - A test fails if `styles.css` has a color literal (`#…`, `rgb(`, `hsl(`, or a named color other than `transparent` and `currentColor`) outside the token block.
+- **U19. Contrast is checked by a test.** The test reads the token block from `styles.css`, splits each `light-dark()` pair, and computes WCAG contrast in both themes:
+  - At least 4.5:1 for every background that text sits on:
+    - `text` and `muted` on `surface`, `bg` and `accent-soft`;
+    - `text` on `danger-soft`;
+    - `on-accent` on `accent`;
+    - `accent` on `surface` and `accent-soft`;
+    - `danger` on `surface` and `danger-soft`;
+    - `warn-text` on `warn-bg`.
+  - At least 3:1 for `control` (input and button borders) on `surface` and `bg`, and for `focus` on `surface`, `bg`, `accent-soft` and `danger-soft`.
   - This replaces U14's one-time contrast check by hand.
-  - Proposed values, which all pass (light / dark):
+  - The values, which all pass (worst ratio over each token's pairings, light / dark):
 
-    | Token         | Light     | Dark      | Worst ratio (light / dark) |
-    | ------------- | --------- | --------- | -------------------------- |
-    | `bg`          | `#f3f5f8` | `#0e131a` | —                          |
-    | `surface`     | `#ffffff` | `#161d26` | —                          |
-    | `text`        | `#1a2230` | `#e6ebf2` | 14.6 / 14.2                |
-    | `muted`       | `#4b5563` | `#a6b0bd` | 6.9 / 7.7                  |
-    | `border`      | `#d5dae1` | `#2b3542` | decorative only            |
-    | `control`     | `#7c8694` | `#6f7b8b` | 3.7 / 3.9                  |
-    | `accent`      | `#1d5bbf` | `#79aefc` | 5.5 / 6.7                  |
-    | `on-accent`   | `#ffffff` | `#0b1424` | 6.4 / 8.1                  |
-    | `accent-soft` | `#e8f0fc` | `#17263d` | —                          |
-    | `danger`      | `#b42318` | `#ff8f86` | 5.8 / 7.0                  |
-    | `danger-soft` | `#fdeceb` | `#3a1b1b` | —                          |
-    | `warn-text`   | `#7a4500` | `#ffd69c` | 7.2 / 10.8 on `warn-bg`    |
-    | `warn-bg`     | `#fff4e0` | `#33260f` | —                          |
-    | `focus`       | `#1d5bbf` | `#79aefc` | 5.8 / 7.5                  |
+    | Token         | Light                  | Dark               | Worst ratio (light / dark) |
+    | ------------- | ---------------------- | ------------------ | -------------------------- |
+    | `bg`          | `#f3f5f8`              | `#0e131a`          | —                          |
+    | `surface`     | `#ffffff`              | `#161d26`          | —                          |
+    | `text`        | `#1a2230`              | `#e6ebf2`          | 13.9 / 12.7                |
+    | `muted`       | `#4b5563`              | `#a6b0bd`          | 6.6 / 6.9                  |
+    | `border`      | `#d5dae1`              | `#2b3542`          | decorative only            |
+    | `control`     | `#7c8694`              | `#6f7b8b`          | 3.4 / 3.9                  |
+    | `accent`      | `#1d5bbf`              | `#79aefc`          | 5.5 / 6.7                  |
+    | `on-accent`   | `#ffffff`              | `#0b1424`          | 6.4 / 8.1                  |
+    | `accent-soft` | `#e8f0fc`              | `#17263d`          | —                          |
+    | `danger`      | `#b42318`              | `#ff8f86`          | 5.8 / 7.0                  |
+    | `danger-soft` | `#fdeceb`              | `#3a1b1b`          | —                          |
+    | `warn-text`   | `#7a4500`              | `#ffd69c`          | 7.2 / 10.8 on `warn-bg`    |
+    | `warn-bg`     | `#fff4e0`              | `#33260f`          | —                          |
+    | `focus`       | `#1d5bbf`              | `#79aefc`          | 5.5 / 6.7                  |
+    | `backdrop`    | `rgb(16 24 40 / 0.45)` | `rgb(0 0 0 / 0.6)` | decorative only            |
 
 - **U20. Components.**
   - **Buttons** come in three variants (primary, secondary, danger), all at least 40px tall. Disabled buttons are dimmed and keep their label.
