@@ -98,6 +98,98 @@ For `rate_limited` and `vault_unavailable`, the text includes the wait from `Ret
 - **U15. Served by the image.** The Dockerfile builds `portal-ui` in its own stage, copies `portal-ui/dist` to `/app/portal-ui`, and sets `ENV PORTAL_UI_DIR=/app/portal-ui`. On the compose stack, `GET /` returns the page with the U12 CSP, `/api` works from it, and `/mcp/<token>` is unchanged.
 - **U16. Theme toggle.** _(Decided 2026-11-27.)_ The page starts in the system's color scheme (`prefers-color-scheme`) and follows changes to it. A toggle button in the header switches between light and dark for the current visit only. Like the language toggle, it names the theme it switches to: "Dark theme" / "Tema oscuro" while the page is light, "Light theme" / "Tema claro" while it is dark. It has no `aria-pressed`, because the label carries the state. It sets `data-theme` on `<html>`, and the stylesheet maps that to `color-scheme`, so every color still comes from CSS system colors. Nothing about the theme is stored, and no inline style is used.
 
+## Amendment 1: visual design and layout (U17–U22)
+
+Status: **draft 2026-11-27**, waiting for approval. Asked for by the user after the module closed: the page looks plain and unbranded, and its layout has no hierarchy. Decided with the user: a clean product UI (not xBit/DCM branding), the system font stack kept, and one screen, better grouped. **Behavior doesn't change.** U1–U16 still hold exactly, and this amendment changes only markup structure, styles and a few new strings.
+
+### What it looks like
+
+One centered column, at most 40rem wide, on a soft background. From top to bottom:
+
+1. **Header bar:** the wordmark "xBit MCP portal" and the one-line intro on the left. The language and theme toggles sit on the right, as quiet secondary buttons.
+2. **Key card** (heading "Connect" / "Conectar"):
+   - The key field, with show/hide as a small button inside the field's row.
+   - Helper text: "Every action checks your key with DCM. Registering stores it encrypted on the server; this page never keeps it."
+   - The primary button **Get my MCP URL / Update key**, full width.
+3. **Manage** (heading "Manage your registration" / "Gestionar tu registro"): **Check status** and **Get a new URL**, as secondary buttons side by side.
+4. **Danger zone** (heading "Danger zone" / "Zona de peligro"): one line of explanation and **Delete registration** in the danger style. A divider and a danger-tinted border set it apart.
+5. **Result card**, below, only when there's a result:
+   - **Success** (`created`, `reissued`, `updated`, `revoked`, `status`): an accent-tinted card.
+     - The URL is shown in a monospace read-only field, with **Copy** as a primary button.
+     - The once-only warning is an amber callout.
+     - Status timestamps are a two-column list, with labels muted and values in full text color.
+   - **Error:** a danger-tinted card with `role="alert"`, as now.
+
+Sections 2–4 stay inside one `<form>`, so the single key field still serves every action. Each section is a `<section>` with an `<h2>`, so it's a named region. Below 480px wide, buttons stack at full width.
+
+### Acceptance
+
+- **U17. Layout and hierarchy.**
+  - The page has the header, then three named regions: "Connect", "Manage your registration" and "Danger zone". The result card comes after them.
+  - The primary action is the only primary-style button in the form. Delete is the only danger-style button.
+  - Tab order: language toggle, theme toggle, key field, show/hide, Get my MCP URL, Check status, Get a new URL, Delete, then the result's controls.
+  - Tested with role queries (`region`, `heading`). The test checks the button variants through a `data-variant` attribute, not class names.
+- **U18. Design tokens.**
+  - All colors come from CSS custom properties, defined once per theme in `styles.css`.
+    - Light is the default.
+    - Dark applies under `@media (prefers-color-scheme: dark)` unless `[data-theme="light"]`, and always under `[data-theme="dark"]`. That keeps U16.
+    - The tokens are `--bg`, `--surface`, `--text`, `--muted`, `--border`, `--control`, `--accent`, `--on-accent`, `--accent-soft`, `--danger`, `--danger-soft`, `--warn-text`, `--warn-bg` and `--focus`.
+  - Spacing, radii and font sizes are tokens too.
+  - A test fails if `styles.css` has a color literal (`#…`, `rgb(`, `hsl(`, or a named color other than `transparent` and `currentColor`) outside the two token blocks.
+- **U19. Contrast is checked by a test.** The test reads both token blocks from `styles.css` and computes WCAG contrast:
+  - At least 4.5:1 for each text pairing: `text` and `muted` on `surface` and on `bg`; `on-accent` on `accent`; `accent` and `danger` on `surface` and on their soft tints; `warn-text` on `warn-bg`.
+  - At least 3:1 for `control` (input and button borders) and for `focus`, on `surface` and on `bg`.
+  - This replaces U14's one-time contrast check by hand.
+  - Proposed values, which all pass (light / dark):
+
+    | Token         | Light     | Dark      | Worst ratio (light / dark) |
+    | ------------- | --------- | --------- | -------------------------- |
+    | `bg`          | `#f3f5f8` | `#0e131a` | —                          |
+    | `surface`     | `#ffffff` | `#161d26` | —                          |
+    | `text`        | `#1a2230` | `#e6ebf2` | 14.6 / 14.2                |
+    | `muted`       | `#4b5563` | `#a6b0bd` | 6.9 / 7.7                  |
+    | `border`      | `#d5dae1` | `#2b3542` | decorative only            |
+    | `control`     | `#7c8694` | `#6f7b8b` | 3.7 / 3.9                  |
+    | `accent`      | `#1d5bbf` | `#79aefc` | 5.5 / 6.7                  |
+    | `on-accent`   | `#ffffff` | `#0b1424` | 6.4 / 8.1                  |
+    | `accent-soft` | `#e8f0fc` | `#17263d` | —                          |
+    | `danger`      | `#b42318` | `#ff8f86` | 5.8 / 7.0                  |
+    | `danger-soft` | `#fdeceb` | `#3a1b1b` | —                          |
+    | `warn-text`   | `#7a4500` | `#ffd69c` | 7.2 / 10.8 on `warn-bg`    |
+    | `warn-bg`     | `#fff4e0` | `#33260f` | —                          |
+    | `focus`       | `#1d5bbf` | `#79aefc` | 5.8 / 7.5                  |
+
+- **U20. Components.**
+  - **Buttons** come in three variants (primary, secondary, danger), all at least 40px tall. Disabled buttons are dimmed and keep their label.
+  - **Focus:** every focusable element shows a 3px `--focus` ring with an offset, on `:focus-visible`.
+  - **Busy:** the pressed button shows a small CSS spinner next to its label (`aria-hidden`). The spinner doesn't animate under `prefers-reduced-motion: reduce`. The `role="status"` "Working…" line stays, as visually hidden text.
+  - **Icons:** only inline SVG in JSX, `aria-hidden`, with no `style` attribute (check, warning and alert icons in the result card). No image files and no icon font.
+- **U21. Nothing else changes.**
+  - All U1–U16 tests pass. The only edits allowed in existing tests are ones that follow from U17's structure: the tab order and region-scoped queries.
+  - The U12 CSP is unchanged, and `check:build` passes.
+  - No new dependency, no web font, no inline `style`, no `dangerouslySetInnerHTML`.
+  - Both string tables gain the new strings, which `tsc` and the tables test enforce.
+- **U22. Visual review by hand.** The user reviews the page against this section on the compose stack:
+  - Chromium and Firefox;
+  - light and dark;
+  - English and Spanish;
+  - at 360px and at desktop width;
+  - with a status result, a URL result and an error showing.
+
+### New strings
+
+| Key              | English                                                                                                         | Spanish                                                                                                                 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `connectHeading` | Connect                                                                                                         | Conectar                                                                                                                |
+| `keyHelp`        | Every action checks your key with DCM. Registering stores it encrypted on the server; this page never keeps it. | Cada acción verifica tu clave con DCM. Al registrarte, se guarda cifrada en el servidor; esta página nunca la conserva. |
+| `manageHeading`  | Manage your registration                                                                                        | Gestionar tu registro                                                                                                   |
+| `dangerHeading`  | Danger zone                                                                                                     | Zona de peligro                                                                                                         |
+| `dangerText`     | Deleting stops your URL at once and removes your stored key.                                                    | Al eliminarlo, tu URL deja de funcionar de inmediato y se borra la clave guardada.                                      |
+
+### Files
+
+`portal-ui/src/styles.css` (rewritten around the tokens), `App.tsx`, `KeyForm.tsx`, `ResultPanel.tsx`, `CopyField.tsx`, `ConfirmDialog.tsx` (styles and variants only), `i18n/{messages,en,es}.ts`, plus new tests `tests/layout.test.tsx` (U17, U20) and `tests/tokens.test.ts` (U18, U19). `a11y.test.tsx` gets the new tab order.
+
 ## Design
 
 ### API client (`src/api.ts`)
@@ -260,6 +352,7 @@ The buttons are `type="button"` and the form's `onSubmit` calls `preventDefault(
    - DevTools shows the U12 CSP on `/` and no CSP violations in the console.
    - DevTools Application tab: local storage, session storage and cookies are empty.
 6. The README documents the portal for users and for running and building it.
+7. **Amendment 1 (U17–U22):** `npm run ui:test` passes with the new tests, and the user accepts the visual review (U22).
 
 ## Resolved Questions
 
@@ -268,4 +361,5 @@ The buttons are `type="button"` and the form's `onSubmit` calls `preventDefault(
 
 ## Open Questions
 
-None.
+1. **Amendment 1, accent color:** the proposal uses a calm blue (`#1d5bbf` light, `#79aefc` dark). Is a different hue preferred (teal, indigo, green)? Any replacement must pass U19.
+2. **Amendment 1, a logo mark:** the header shows the text wordmark only. Is a simple inline-SVG mark wanted? It would be generic, not xBit or DCM branding, because no brand assets were supplied.
