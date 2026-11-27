@@ -239,7 +239,27 @@ Any edit to an existing test is listed in the task result, with the reason. Test
 
 ## Phase 2: Scripts
 
-- [ ] **Task E6: Deploy scripts and README draft (X5, X7–X11, X14, X17)** (M)
+- [x] **Task E6: Deploy scripts and README draft (X5, X7–X11, X14, X17)** (M)
+  - **Result (2026-11-27):**
+    - **`deploy/cloudrun/`:** `env.example` (names only), `common.sh`, and the scripts `guard.sh`, `build-push.sh`, `migrate.sh`, `purge.sh`, `deploy.sh` and `teardown.sh`. Each `--help` prints the script's header, including what it touches.
+    - **How they behave:**
+      - Every command that changes something goes through `run`, which prints it first, shell-quoted. `DRY_RUN=1` prints only, and read-only lookups find nothing then, so the dry run shows the full first-run path.
+      - No secret is ever an argument or printed.
+      - Each script is safe to re-run: it checks before it creates.
+      - `teardown.sh` needs `--yes`.
+    - **The image:** tagged with the commit (12 hex characters). The scripts refuse uncommitted changes.
+    - **`purge.sh`** uses the tag `deploy.sh` last recorded (`.deployed-tag`, gitignored), so a cron run doesn't depend on what's checked out.
+    - **`deploy.sh`:**
+      - Creates a dedicated service account that can read only the two secrets.
+      - Sets the X5 shape, plus `--no-cpu-boost`.
+      - Puts the env in an `--env-vars-file`, because a CIDR list in `HTTP_TRUST_PROXY` would break `--set-env-vars` on its commas.
+      - Sets `PUBLIC_BASE_URL` to the deterministic `https://<service>-<project number>.<region>.run.app` and writes it to `.public-url` (gitignored). The README says to share that one, because H7 gives 403 on the hash-based URL.
+    - **The spend cap:** set by console steps that `guard.sh` prints. The `gcloud` support for it isn't confirmed.
+    - **Spec fix:** `purge.sh` runs as the **app** user, from its own `purge.env`, because the migration user has no `DELETE` (README "Database setup"). X8, X10, the config table and the Boundaries in `SPEC-exposure.md` are corrected.
+    - **README:** a draft "Demo deployment (Cloud Run)" section: what each script does; the one-time setup (tools, settings, guards, TiDB SQL for the database and both users, secrets via files and `read -s`, the two local env files); deploying and redeploying; the daily purge cron line; costs and what could still be charged; lifting the spend cap; teardown; and a note for demo users.
+    - **ShellCheck 0.11.0** (`koalaman/shellcheck:stable`, `-x -P SCRIPTDIR`): clean after adding `source=` and `shell=` directives and two documented SC2034 disables in `common.sh`.
+    - **Dry runs** of all six scripts with placeholder settings (removed afterwards) printed the expected commands: 58 lines, kept outside the repo.
+    - **Not verified yet:** none of the `gcloud` commands has run, because `gcloud` isn't installed here. Their flags are from Google's documentation as summarized in E1, and E7 is their first real run, after your review.
   - Description:
     - Add `deploy/cloudrun/env.example` and gitignore its `.env`.
     - `common.sh` loads and checks the names.
