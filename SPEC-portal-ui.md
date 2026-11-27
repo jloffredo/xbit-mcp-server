@@ -1,6 +1,6 @@
 # Spec: portal-ui
 
-Module `portal-ui` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-26**. Plan: [`tasks/plan.md`](tasks/plan.md). It depends only on the request and response contract in [`SPEC-portal-api.md`](SPEC-portal-api.md) (approved). `http-transport` serves the build through `PORTAL_UI_DIR` (H16). This spec also adds one small http-transport change: a Content-Security-Policy on UI responses (U12).
+Module `portal-ui` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)). Status: **approved 2026-11-26; done 2026-11-27**. Plan (done, archived): [`tasks/archive/portal-ui-plan.md`](tasks/archive/portal-ui-plan.md). It depends only on the request and response contract in [`SPEC-portal-api.md`](SPEC-portal-api.md) (approved). `http-transport` serves the build through `PORTAL_UI_DIR` (H16). This spec also adds one small http-transport change: a Content-Security-Policy on UI responses (U12).
 
 ## Assumptions
 

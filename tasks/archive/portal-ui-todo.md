@@ -1,6 +1,6 @@
 # Tasks: portal-ui
 
-Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) · Plan: [`plan.md`](plan.md) · Map: [`CAPABILITIES.md`](../CAPABILITIES.md)
+Spec: [`SPEC-portal-ui.md`](../../SPEC-portal-ui.md) · Plan: [`plan.md`](portal-ui-plan.md) · Map: [`CAPABILITIES.md`](../../CAPABILITIES.md)
 
 **Standard verify for every UI task:** `npm run ui:test`, which runs the typecheck, the tests with coverage, the build and `check:build`. Tasks that touch `src/http/` or the root also run `npm run typecheck && npm test`. Tests are named with the spec's acceptance ids (`U4: …`).
 
@@ -291,7 +291,7 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Files: `Dockerfile`, `.dockerignore`, `README.md`, `CAPABILITIES.md`, optionally `deploy/compose.yaml`
   - Depends on: Tasks 1, 2 and 9, and portal-api Checkpoint: Complete
 
-- [ ] **Task 11: Manual smoke and final review** (S)
+- [x] **Task 11: Manual smoke and final review** (S)
   - **Code review (2026-11-27), done.** I reviewed `portal-ui/src/**` myself, by reading it; no review agent was used. Two findings were fixed, each with a test that fails on the old code:
     1. **The dialog could close without our knowing.** Chromium's close watcher can close a modal on a repeated Escape without a cancelable `cancel` event. React would then still think the dialog was open, with the key in the pending ref. `ConfirmDialog` now also maps the native `close` event to Cancel. That's a no-op after a Confirm or Cancel, because nothing is pending then. The test closes the dialog with `close()` only, then checks with a canary that the field is empty and the key is gone from React state. Without `onClose`, 2 tests fail.
     2. **Focus didn't return in Safari.** The opener was read from `document.activeElement`, but Safari (and Firefox on macOS) don't focus a button on click, so focus would have gone back to the key field or `<body>`. `KeyForm` now passes the pressed button (`e.currentTarget`) to `onAction`. A test clicks without moving focus, as Safari does.
@@ -301,7 +301,7 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
       - A pending confirm's promise is never settled if the app unmounts. `KeyForm` is gone by then, and the ref is cleared on unmount.
     - `ui:test` passes (245 tests).
   - **Manual smoke (2026-11-27):** the user ran Success Criterion 5 on the compose stack in Firefox and Chromium, with that day's sandbox key, and reported every step passed: register + `xbit_whoami` from Claude Code, reload, update, status, reissue (old URL 404), revoke (URL 404), wrong key in both languages, CSP with no violations, and empty storage and cookies.
-  - **Still to do:** the one-time contrast check (U14) in both color schemes. The page has no theme toggle by design: it follows `prefers-color-scheme` through CSS system colors. Check dark mode with DevTools' prefers-color-scheme emulation.
+  - **Contrast (U14), 2026-11-27:** while checking contrast, the user asked for a light/dark toggle, which became U16 and Task 12. With it built, the user checked contrast in both modes and reported it fine.
   - Description:
     - Ask the user for that day's DCM sandbox key (it resets daily).
     - Run Success Criterion 5 on the compose stack in Firefox and Chromium, and record each step's result here.
@@ -334,4 +334,5 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 ### Checkpoint: Complete
 
-- [ ] All of the spec's Success Criteria are met, and the user has reviewed the result.
+- [x] All of the spec's Success Criteria are met, and the user has reviewed the result.
+  - **Closed 2026-11-27.** Final run: root typecheck, `npm test -- --coverage` (687, `src/http` at 99.3% of lines), `npm run build`, `npm run ui:test` (253 tests, 100% of lines, `check:build` ok), and Prettier pass. `npm run test:integration` (118) last passed at Task 10, and the root code hasn't changed since. U1–U16 each have a named test or check. The manual smoke and the contrast check were done by the user.

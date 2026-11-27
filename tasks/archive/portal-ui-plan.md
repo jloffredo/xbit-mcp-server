@@ -1,6 +1,6 @@
 # Implementation Plan: portal-ui
 
-Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) (approved 2026-11-26). Module map: [`CAPABILITIES.md`](../CAPABILITIES.md). Task checklist: [`tasks/todo.md`](todo.md). Earlier plans (v1, key-vault, http-transport, portal-api) are in [`tasks/archive/`](archive/).
+Spec: [`SPEC-portal-ui.md`](../../SPEC-portal-ui.md) (approved 2026-11-26; done 2026-11-27). Module map: [`CAPABILITIES.md`](../../CAPABILITIES.md). Task checklist: [`portal-ui-todo.md`](portal-ui-todo.md). The other plans (v1, key-vault, http-transport, portal-api) are in this folder too.
 
 ## Overview
 
