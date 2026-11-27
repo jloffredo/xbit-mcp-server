@@ -224,6 +224,11 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 - [ ] Run `npm run dev:http` (with the portal-api router mounted if portal-api has reached its Checkpoint A, otherwise skip the live part) and `npm run ui:dev`. Every action works through the proxy in one browser, in both languages. Review with the user before Phase 3.
 
+  - **How (2026-11-27):** instead of `dev:http`, the Vite proxy points at the running compose stack, which has portal-api.
+    - Commands: `docker compose -f deploy/compose.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt <scratch>/caddy-root.crt`, then `NODE_EXTRA_CA_CERTS=<scratch>/caddy-root.crt PORTAL_DEV_API=https://localhost:8443 npm run ui:dev`.
+    - Checked: through the proxy, a POST with `Origin: http://localhost:5173` gets portal-api's own `invalid_request`, so it passed H7 and reached the router.
+    - The dev server doesn't send the U12 CSP. That was checked at Checkpoint A.
+
 ---
 
 ## Phase 3: Guarantees and packaging
