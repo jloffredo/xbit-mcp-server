@@ -301,3 +301,46 @@ async resolve(token) {
 ## Open Questions
 
 None.
+
+## Amendment 1: stale pooled connections (A13–A15)
+
+Status: **approved 2026-11-27** (the user approved the fix on 2026-11-27, when `exposure` E1 found the problem). Plan: `exposure` task K1 in [`tasks/todo.md`](tasks/todo.md). The demo's TiDB Cloud Starter endpoint silently drops connections that sit idle for 340 s, and cuts any connection after 30 min. `mysql2` 3.24.6 runs its idle cleanup only when `maxIdle < connectionLimit`, and our pool sets neither, so idle connections are kept forever. On Cloud Run, the process gets no CPU between requests, so a timer can't clean the pool either. MySQL's own `wait_timeout` (8 h by default) causes the same failure, just more rarely. A1–A12 don't change.
+
+- **A13. No stale connection is used.**
+  - **How the store takes connections:** it takes every connection itself with `getConnection` and remembers when each one was first seen and when it was last released.
+  - **When one is stale:** a connection idle longer than `VAULT_DB_MAX_IDLE_SECONDS` (default `240`), or first seen longer than `VAULT_DB_MAX_LIFETIME_SECONDS` ago (default `1500`), is destroyed instead of used, and another is taken.
+  - **No timers:** the check runs when a connection is taken, so it holds even when the process is paused between requests.
+- **A14. One retry on a lost connection.** Some errors mean the connection itself is gone: `PROTOCOL_CONNECTION_LOST`, `ECONNRESET`, `EPIPE`, and `ER_CLIENT_INTERACTION_TIMEOUT` (MySQL 8.0.24+). When an operation fails with one of these, the connection is destroyed. If the operation is safe to repeat, it runs once more on a new connection.
+  - **Safe to repeat:**
+    - the reads: `findByTokenHash`, `findByUserId`, `listNotEncryptedWith`, the candidate query in `purgeInactive`, and `ping`;
+    - `touch`;
+    - a transaction whose failure came before `COMMIT` was sent.
+  - **Not repeated:** a failure during `COMMIT`, whose outcome is unknown, and `reencrypt`, whose repeat would be misreported as a concurrent change. Both are thrown as before, so the caller gets `VaultUnavailableError`.
+  - **Limits:** a second failure is thrown as it is. These retries are separate from the 5 attempts for deadlocks and duplicate keys.
+- **A15. Configuration.**
+  - **Ranges:** `VAULT_DB_MAX_IDLE_SECONDS` takes integers 1–86400, and `VAULT_DB_MAX_LIFETIME_SECONDS` takes 60–86400.
+  - **Errors:** fixed strings, with no value echoed.
+  - **Who reads them:** the server, `vault:purge-inactive` and `vault:rekey`. `db:migrate` uses a single short-lived connection and doesn't read them.
+
+### Tests
+
+- **Unit (`npm test`):** a fake pool whose connections fail on demand, with an injected clock. It checks:
+  - stale connections are destroyed by idle time and by age;
+  - an error before `COMMIT` is retried once;
+  - a failure during `COMMIT` and a failing `reencrypt` aren't retried;
+  - a second failure is thrown;
+  - a non-connection error, such as a syntax error, isn't retried.
+- **Config:** each new variable's default, its range edges, and an invalid value that isn't echoed.
+- **Integration (Docker MySQL):**
+  - A root connection runs `KILL <CONNECTION_ID()>` on the app's pooled connection. The next `resolve` and `upsertKey` succeed, on a new `CONNECTION_ID()`.
+  - With `VAULT_DB_MAX_IDLE_SECONDS=1`, an operation after 1.1 s idle runs on a new connection.
+  - The contract suite (A1–A12) is unchanged.
+- **TiDB (exposure E2, opt-in, slow):** after 360 s idle, `resolve` succeeds.
+- **Coverage:** stays at 90% of lines or more.
+
+### Files
+
+- `src/vault/mysql-store.ts`: connection handling, with an optional `now`.
+- `src/vault/config.ts`: the two variables.
+- `tests/vault/` (unit) and `tests/integration/vault.mysql.test.ts`.
+- `README.md`: two rows in "Vault configuration".

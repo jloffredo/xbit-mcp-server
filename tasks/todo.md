@@ -1,12 +1,12 @@
 # Tasks: exposure (free public demo)
 
-Spec: [`SPEC-exposure.md`](../SPEC-exposure.md) · Plan: [`plan.md`](plan.md) · Map: [`CAPABILITIES.md`](../CAPABILITIES.md)
+Spec: [`SPEC-exposure.md`](../SPEC-exposure.md) (revision 1) and [`SPEC-key-vault.md`](../SPEC-key-vault.md) Amendment 1 · Plan: [`plan.md`](plan.md) · Map: [`CAPABILITIES.md`](../CAPABILITIES.md)
 
 **Standard verify for code tasks:**
 
 - `npm run typecheck && npm test` (687 tests today);
 - `npm run ui:test` (311 tests, 100% lines) when `portal-ui/` changes;
-- `npm run test:integration` when `src/http/` wiring changes.
+- `npm run test:integration` when `src/http/` wiring or `src/vault/mysql-*` changes.
 
 Any edit to an existing test is listed in the task result, with the reason. Tests are named with the spec's ids (`X15: …`).
 
@@ -19,7 +19,46 @@ Any edit to an existing test is listed in the task result, with the reason. Test
 
 ## Phase 1: Facts and code (no cloud account needed)
 
-- [ ] **Task E1: Recheck vendor facts; TiDB compatibility notes** (S)
+- [x] **Task E1: Recheck vendor facts; TiDB compatibility notes** (S)
+  - **Result (2026-11-27):**
+    - **How the facts were gathered:** TiDB pages were read directly. Google's docs site (`docs.cloud.google.com`) is blocked for page fetches in this session, so the Google figures come from search summaries of the official pages. E7 rechecks them in the console.
+    - **Cloud Run:**
+      - The free allowance for request-based billing is 2M requests, 180k vCPU-s and 360k GiB-s per month. It's per billing account, priced at us-central1 rates, and not limited by region.
+      - **Jobs:** no free-tier line found for standard jobs (they cost $0.000018 per vCPU-s). Delayed Jobs have their own allowance.
+    - **Other free limits:**
+
+      | Service           | Free allowance                                                       |
+      | ----------------- | -------------------------------------------------------------------- |
+      | Artifact Registry | 0.5 GB per billing account                                           |
+      | Secret Manager    | 6 active versions and 10k access operations                          |
+      | Cloud Scheduler   | 3 jobs per billing account (paused jobs count)                       |
+      | Pub/Sub           | 10 GiB                                                               |
+      | Logging           | 50 GiB per project; excluded logs aren't ingested and aren't charged |
+
+    - **Budgets:**
+      - **Message fields:** `costAmount`, `budgetAmount`, `currencyCode`, `alertThresholdExceeded` (only once a threshold is crossed), `costIntervalStart`, `budgetDisplayName`. Delivery is at-least-once, on a regular schedule.
+      - **Credits:** free-tier usage is applied as a credit in the "Discounts" group. A budget that subtracts all credits shows net cost, so $0 while inside the free tier.
+    - **New since the spec: spend cap budgets are GA for Cloud Run** (2026-10-12/13).
+      - **Scope:** one project and one service (Cloud Run or Cloud Run functions), on a monthly period.
+      - **Trigger:** gross estimated cost, with credits not subtracted.
+      - **When the cap is hit:** Cloud Run is paused (5xx, no new job tasks) until the next month or until the cap is lifted by hand. Nothing is deleted.
+      - **Lag:** enforcement isn't instant, and any overage is billed.
+    - **Disabling billing with a function**, the pattern in the spec, needs the Billing Account Administrator role on the billing account for the function's service account.
+    - **`X-Forwarded-For` on Cloud Run:** values the client sends are kept on the left, and Google appends its own entries. No official doc gives the exact layout, so E8's live check (X6) stays necessary.
+    - **TiDB Cloud Starter:**
+      - 5 GiB of row storage and 50M RU per month per instance, with up to 5 free instances. No card is needed. At the quota, new connections are refused and existing ones throttled.
+      - **Regions:** AWS us-west-2, us-east-1, ap-southeast-1, ap-northeast-1, eu-central-1 and sa-east-1. There's **no Google Cloud region**.
+      - **Users:** usernames carry an instance prefix (`<prefix>.name`). `CREATE USER` and `GRANT` are documented.
+      - **TLS:** only TLS 1.2 and 1.3, with a Let's Encrypt certificate (ISRG Root X1, in the system bundle).
+      - **SQL:**
+        - `GET_LOCK` is supported: names up to 64 characters, timeouts clamped to 1–3600 s, locks apply cluster-wide.
+        - Transactions are pessimistic by default (since v3.0.8), with no gap locks, and each transaction is capped at 30 min.
+        - `utf8mb4` is supported.
+        - `AUTO_INCREMENT` values aren't always sequential.
+        - `ENUM`, `DATETIME(3)`, `BINARY`, multi-statement queries and the `ENGINE=` clause aren't mentioned, so E2 tests them for real.
+      - **Connections:** client connections can be cut after **30 min**, and the AWS public endpoint drops idle connections after **340 s**. TCP keep-alive doesn't prevent that. The limit is 400 concurrent connections.
+    - **mysql2 3.24.6 (read in `node_modules`):** idle cleanup runs only when `maxIdle < connectionLimit`, and our pool sets neither. So idle connections are kept forever, and after 340 s idle against TiDB the next query gets a dead connection. On Cloud Run, CPU is throttled between requests, so a timer-based cleanup can't be relied on either.
+    - **Outcome:** three material differences from the spec were taken to the user, who approved all three on 2026-11-27. They became SPEC-exposure revision 1 and key-vault Amendment 1, and this plan and task list were revised to match.
   - Description: read the vendors' own pages for:
     - Cloud Run's free allowance (request-based billing, regions);
     - Artifact Registry, Secret Manager, Cloud Scheduler, Pub/Sub, Logging and egress free limits;
@@ -33,18 +72,46 @@ Any edit to an existing test is listed in the task result, with the reason. Test
   - Verify: the result lists a source for every figure in the spec's "Platform choice" table and in X17.
   - Files: `tasks/todo.md`, and `SPEC-exposure.md` only if a figure needs correcting.
 
+- [ ] **Task K1: key-vault Amendment 1, stale pooled connections (A13–A15)** (M)
+  - Description:
+    - In `MysqlVaultStore`, route every query through one helper that:
+      - takes a connection with `getConnection`;
+      - destroys connections that are stale by idle time or by age (A13);
+      - destroys a connection on a connection-level error, and retries once where A14 allows.
+    - `#transaction` notes when `COMMIT` has been sent.
+    - Add `VAULT_DB_MAX_IDLE_SECONDS` and `VAULT_DB_MAX_LIFETIME_SECONDS` to `src/vault/config.ts`, read by the server, purge and rekey (A15).
+    - Add an optional `now` to `createMysqlVaultStore`'s options for tests.
+    - Add two README rows.
+  - Acceptance (tests named `A13: …`, `A14: …`, `A15: …`):
+    - **Unit, with a fake pool:**
+      - stale connections are destroyed by idle time and by age;
+      - a failure before `COMMIT` is retried once;
+      - a failure during `COMMIT` and a failing `reencrypt` aren't retried;
+      - a second failure is thrown;
+      - a non-connection error isn't retried.
+    - **Config:** defaults, range edges, and an invalid value that isn't echoed.
+    - **Integration:**
+      - `KILL` on the pooled connection, then `resolve` and `upsertKey` succeed on a new `CONNECTION_ID()`;
+      - with `VAULT_DB_MAX_IDLE_SECONDS=1`, an operation after 1.1 s idle uses a new connection;
+      - the contract suite is unchanged.
+    - Coverage stays at 90% of lines or more in both runs.
+  - Verify: `npm run typecheck && npm test -- --coverage && npm run test:integration -- --coverage`.
+  - Files: `src/vault/mysql-store.ts`, `src/vault/config.ts`, `tests/vault/mysql-store.unit.test.ts` (new), `tests/vault/config.test.ts`, `tests/integration/vault.mysql.test.ts`, `README.md`.
+
 - [ ] **Task E2: Integration suite against TiDB (X4)** (M)
   - Description:
     - Add the external-DB mode to `tests/integration/global-setup.ts`, plus whatever `db.ts` needs. It's controlled by `VAULT_TEST_EXTERNAL_DB_URL` and `VAULT_TEST_EXTERNAL_ROOT_URL`.
     - Skip the Docker-only tests in that mode, each one named.
     - Add the concurrent double `db:migrate` check, if it's not already covered.
-    - You create a TiDB Starter instance with no payment method and put the two URLs in a scratchpad env file. I run the suite with them loaded from the file.
+    - Add the 360 s idle test, which runs only with `VAULT_TEST_SLOW=1`.
+    - You create a TiDB Starter instance in AWS `us-east-1`, with no payment method, and put the two URLs in a scratchpad env file. I run the suite with them loaded from the file.
   - Acceptance:
-    - The suite passes against TiDB, with TLS verified.
+    - The suite passes against TiDB, with TLS verified, including A13–A14.
     - Two concurrent migrate runs apply the schema once.
+    - The slow idle test passes.
     - The Docker-mode suite is unchanged and still green.
-  - Verify: `npm run test:integration` (Docker), then the same with the env file loaded.
-  - Files: `tests/integration/global-setup.ts`, `tests/integration/db.ts`, possibly one test file, and the README's development section.
+  - Verify: `npm run test:integration` (Docker), then the same with the env file loaded, then with `VAULT_TEST_SLOW=1`.
+  - Files: `tests/integration/global-setup.ts`, `tests/integration/db.ts`, one or two test files, and the README's development section.
 
 - [ ] **Task E3: `PORTAL_NOTICE` on the server (X15)** (S)
   - Description:
@@ -77,87 +144,75 @@ Any edit to an existing test is listed in the task result, with the reason. Test
 
 - [ ] **Checkpoint A:** the three suites are green. You check the Compose stack at `https://localhost:8443` with `PORTAL_NOTICE=sandbox-demo` in en and es, light and dark, then once without the variable.
 
-- [ ] **Task E5: Kill-switch logic (X11)** (S)
-  - Description:
-    - Write `deploy/cloudrun/kill-switch/server.mjs`:
-      - `node:http` on `$PORT` serves a Pub/Sub push endpoint that decodes the envelope;
-      - it applies E1's threshold rule;
-      - a failed detach answers 500;
-      - `DRY_RUN=1` logs the decision only.
-    - Detaching is a `PUT` to `cloudbilling.googleapis.com/v1/projects/{id}/billingInfo` with an empty `billingAccountName`, using a metadata-server token.
-    - It logs one JSON line per message: the decision, the amount and the currency, and nothing else.
-    - Add a `Dockerfile` (node:22-alpine, non-root) and `server.test.mjs` (`node:test`, stubbed `fetch`), plus a root `test:kill-switch` script.
-  - Acceptance:
-    - The tests cover every path: under the threshold, over it, dry-run, a malformed body, a non-POST method, and a detach that fails and returns 500.
-    - No npm dependencies.
-  - Verify: `npm run test:kill-switch`, then `docker build deploy/cloudrun/kill-switch`.
-  - Files: `deploy/cloudrun/kill-switch/{server.mjs,server.test.mjs,Dockerfile}`, `package.json`.
+- ~~**Task E5: Kill-switch logic**~~: dropped in revision 1 (2026-11-27). The native Cloud Run spend cap replaces it (SPEC-exposure X11).
 
 ## Phase 2: Scripts
 
-- [ ] **Task E6: Deploy scripts and README draft (X5, X7–X10, X14, X17)** (M)
+- [ ] **Task E6: Deploy scripts and README draft (X5, X7–X11, X14, X17)** (M)
   - Description:
     - Add `deploy/cloudrun/env.example` and gitignore its `.env`.
     - `common.sh` loads and checks the names.
-    - `build-push.sh` builds and pushes both images, with a registry cleanup policy that keeps 2.
+    - `build-push.sh` builds and pushes the image to Artifact Registry in `us-east4`.
     - `guard.sh` sets up:
-      - the budget at $1 with 50% and 100% alerts;
-      - the Pub/Sub topic;
-      - the kill-switch service and its service account;
-      - the push subscription with OIDC;
-      - the `_Default` sink exclusion.
-    - `migrate.sh` creates or updates the migrate job, runs it and waits.
-    - `deploy.sh` creates or updates the service with the spec's settings and secret references, the purge job, and its daily Scheduler trigger.
-    - `teardown.sh` deletes all of it.
+      - the spend cap at $1 gross per month on Cloud Run;
+      - the project budget at $1 net, alerting at 1%, 50% and 100%;
+      - the `_Default` sink exclusion;
+      - the registry with a cleanup policy that keeps 2 images.
+
+      If `gcloud` can't manage the spend cap, the script prints the console steps instead.
+
+    - `migrate.sh` and `purge.sh` run `docker run` of the image with the local migrate env file, refusing a file with loose permissions.
+    - `deploy.sh` creates or updates the service with the spec's settings and secret references.
+    - `teardown.sh` deletes the service, images and secrets.
     - Every script uses `set -euo pipefail`, is safe to re-run, prints the actions it takes, and never prints secret values.
-    - Draft the README's "Demo deployment (Cloud Run)" section, including re-enabling billing and the demo-user note.
+    - Draft the README's "Demo deployment (Cloud Run)" section, including lifting the spend cap, the purge cron line and the demo-user note.
   - Acceptance: `shellcheck` is clean, and each script's `--help` lists what it touches.
   - Verify: `docker run --rm -v "$PWD:/mnt" koalaman/shellcheck deploy/cloudrun/*.sh` (I'll ask before the first pull).
-  - Files: `deploy/cloudrun/{env.example,common.sh,build-push.sh,guard.sh,migrate.sh,deploy.sh,teardown.sh}`, `.gitignore`, `README.md`.
+  - Files: `deploy/cloudrun/{env.example,common.sh,build-push.sh,guard.sh,migrate.sh,purge.sh,deploy.sh,teardown.sh}`, `.gitignore`, `README.md`.
 
 - [ ] **Checkpoint B:** you review every script and the README draft. Nothing has run against Google Cloud yet.
 
 ## Phase 3: Live
 
-- [ ] **Task E7: Cost guard live (X11, X7 exclusion)** (M)
+- [ ] **Task E7: Cost guard live (X11, X7 exclusion, X17 figures)** (M)
   - Description:
     - You install `gcloud`, run `gcloud auth login`, create the project, link billing, and fill in `deploy/cloudrun/.env`.
-    - Run `build-push.sh` for the kill-switch image only, then `guard.sh`.
-    - Publish a test budget message with the kill switch in dry-run, and read its log line.
-    - Then fire it for real with nothing else deployed: billing gets detached; re-enable it following the README draft.
-    - Leave it armed, with dry-run off.
+    - Run `guard.sh`, or follow its console steps.
+    - Confirm the free-tier figures and the price tier of `us-east4` in the console and on the pricing pages.
+    - Live cap check: if Google allows it, set a temporary $0.01 cap once the service exists (in E8) and see the service pause; otherwise record that it couldn't be tested.
   - Acceptance:
-    - The dry run logs the expected decision.
-    - The real fire detaches billing, which you see in the console, and re-enabling it works from the README's steps alone.
-    - The budget alerts are set, and the exclusion exists.
-  - Verify: the kill-switch log lines and the console's billing page, recorded here.
+    - The spend cap and the budget exist with the spec's values.
+    - The exclusion exists.
+    - The figures are confirmed, or differences are brought back to you.
+  - Verify: console screenshots or `gcloud … describe` output with no secrets, recorded here.
   - Files: `README.md` (corrections only), `tasks/todo.md`.
 
-- [ ] **Task E8: Demo live (X3, X5–X10, X12, X13, X17)** (M)
+- [ ] **Task E8: Demo live (X3, X5–X13, X17)** (M)
   - Description:
-    - You create the demo database and its two users on TiDB, and the three secrets.
+    - You create the demo database and its two users on TiDB, the two Secret Manager secrets, and the local migrate env file.
     - Run `build-push.sh`, `migrate.sh` and `deploy.sh`, with `PUBLIC_BASE_URL` written to a scratchpad file.
     - **First check:** `xbit_whoami` reaches the sandbox from Cloud Run.
     - **X6:** settle `HTTP_TRUST_PROXY`, comparing `clientIp` against your IP from two networks, with a spoofed `X-Forwarded-For`.
     - **X7:** you run the Logs Explorer search, including error reporting.
+    - **X11:** the live cap check, if allowed.
     - **X12:** time the cold start after 30 or more minutes idle.
     - **X13:** run the Inspector smoke (25 tools, `xbit_whoami`, `xbit_list_cases`, revoke then 404).
-    - **X10:** run the purge job once by hand.
+    - **X10:** run `purge.sh` once.
     - **X17:** check each limit.
   - Acceptance: each X id above has its result recorded here, and none failed.
   - Verify: as listed. The URL and token are read from files, and the token is redacted in all output.
   - Files: `deploy/cloudrun/env.example` (the final `HTTP_TRUST_PROXY`), `README.md` (corrections), `tasks/todo.md`.
 
-- [ ] **Checkpoint C:** the guard is armed, the exclusion is confirmed, and every live check passed. The demo URL can now be shared.
+- [ ] **Checkpoint C:** the spend cap and budget are set, the exclusion is confirmed, and every live check passed. The demo URL can now be shared.
 
 - [ ] **Task E9: Docs and close (X1, X14)** (S)
   - Description:
     - Finalize the README section.
-    - Mark the spec and the map done.
+    - Mark the spec, key-vault Amendment 1 and the map done.
     - Archive the plan and the task list.
     - Two follow-ups can only be checked later; they're recorded under "Follow-ups" in the archived task list and in the spec:
       - X13's second-day URL check;
       - Success Criterion 3, a $0.00 first full month.
   - Acceptance: the suites are green, and no stale links remain.
   - Verify: the standard verify, plus Prettier and `grep` for `tasks/plan.md` links.
-  - Files: `README.md`, `SPEC-exposure.md`, `CAPABILITIES.md`, `tasks/archive/exposure-{plan,todo}.md`.
+  - Files: `README.md`, `SPEC-exposure.md`, `SPEC-key-vault.md`, `CAPABILITIES.md`, `tasks/archive/exposure-{plan,todo}.md`.
