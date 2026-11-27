@@ -100,7 +100,7 @@ For `rate_limited` and `vault_unavailable`, the text includes the wait from `Ret
 
 ## Amendment 1: visual design and layout (U17–U22)
 
-Status: **approved 2026-11-27**. Plan: [`tasks/plan.md`](tasks/plan.md). Asked for by the user after the module closed: the page looks plain and unbranded, and its layout has no hierarchy. Decided with the user: a clean product UI (not xBit/DCM branding), the system font stack kept, and one screen, better grouped. **Behavior doesn't change.** U1–U16 still hold exactly, and this amendment changes only markup structure, styles and a few new strings.
+Status: **approved 2026-11-27; done 2026-11-27**. Plan (done, archived): [`tasks/archive/portal-ui-amendment-1-plan.md`](tasks/archive/portal-ui-amendment-1-plan.md). Asked for by the user after the module closed: the page looks plain and unbranded, and its layout has no hierarchy. Decided with the user: a clean product UI (not xBit/DCM branding), the system font stack kept, and one screen, better grouped. **Behavior doesn't change.** U1–U16 still hold exactly, and this amendment changes only markup structure, styles and a few new strings.
 
 ### What it looks like
 

@@ -1,6 +1,6 @@
 # Tasks: portal-ui Amendment 1 (visual design and layout)
 
-Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.md`](plan.md) · Map: [`CAPABILITIES.md`](../CAPABILITIES.md)
+Spec: [`SPEC-portal-ui.md`](../../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.md`](portal-ui-amendment-1-plan.md) · Map: [`CAPABILITIES.md`](../../CAPABILITIES.md)
 
 **Standard verify for every task:** `npm run ui:test` (typecheck, the tests with coverage, the build and `check:build`). All 253 existing tests must keep passing. Any edit to an existing test is listed in the task result, with the reason. Tests are named with the spec's ids (`U17: …`).
 
@@ -128,7 +128,7 @@ Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.
 - [x] The user looks at `ui:dev` against the compose stack (see the archived Checkpoint B notes), in both themes, both languages, and at phone and desktop width. Feedback is applied before D4.
   - **Result (2026-11-27):** the user reported that Checkpoint V passed, with no changes requested.
 
-- [ ] **Task D4: Image, visual review and close (U21, U22)** (S)
+- [x] **Task D4: Image, visual review and close (U21, U22)** (S)
   - **Progress (2026-11-27):**
     - The compose stack is rebuilt. `GET /` has exactly the U12 CSP, and `/healthz` is OK.
     - **Finding:** the production CSS doesn't contain `light-dark()`. Lightning CSS (Vite 8's CSS transformer) compiles it to a `--lightningcss-light`/`--lightningcss-dark` switch, set by the dark media query and by the `[data-theme]` rules.
@@ -136,6 +136,8 @@ Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md) "Amendment 1" · Plan: [`plan.
       - The switch needs only CSS custom properties, so the themes now also work in browsers without `light-dark()`. U18's fallback note is corrected.
       - The dev server serves the untransformed `light-dark()`, so Checkpoint V checked the source form. U22 on the compose stack checks the built form.
     - The README's Portal section is still accurate, so it's unchanged.
+  - **Result (2026-11-27):** the user reported that U22 passed on the compose stack: Chromium and Firefox, light and dark, English and Spanish, 360px and desktop, with status, URL and error results, and no CSP violations.
+  - **Closed.** Final run: `npm run ui:test` (311 tests, 100% of lines, `check:build` ok), root typecheck and `npm test` (687), and Prettier pass. The server code is unchanged by the amendment. Success Criterion 7 is met.
   - Description:
     - Rebuild the compose stack, and check that `GET /` still has the U12 CSP and that the page loads with no CSP violations.
     - The user runs U22.

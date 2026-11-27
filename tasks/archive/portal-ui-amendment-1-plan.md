@@ -1,6 +1,6 @@
 # Implementation Plan: portal-ui Amendment 1 (visual design and layout)
 
-Spec: [`SPEC-portal-ui.md`](../SPEC-portal-ui.md), section "Amendment 1" (U17–U22), approved 2026-11-27. Module map: [`CAPABILITIES.md`](../CAPABILITIES.md). Task checklist: [`tasks/todo.md`](todo.md). The original portal-ui plan and the other modules' plans are in [`tasks/archive/`](archive/).
+Spec: [`SPEC-portal-ui.md`](../../SPEC-portal-ui.md), section "Amendment 1" (U17–U22), approved and done 2026-11-27. Module map: [`CAPABILITIES.md`](../../CAPABILITIES.md). Task checklist: [`portal-ui-amendment-1-todo.md`](portal-ui-amendment-1-todo.md). The original portal-ui plan and the other modules' plans are in this folder too.
 
 ## Overview
 
