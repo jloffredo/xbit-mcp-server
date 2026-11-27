@@ -318,7 +318,7 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
     - The button sits after the language toggle, so the keyboard tab order in `a11y.test.tsx` is updated. On unmount, `data-theme` is removed.
     - 8 tests in `theme.test.tsx`. Mutation check: ignoring the system theme fails 3 of them.
     - `ui:test` passes (253 tests). The README's Portal section mentions the toggle.
-  - **Change (2026-11-27, user request):** the label now names the theme the button switches to: "Dark theme" / "Tema oscuro" while light, "Light theme" / "Tema claro" while dark. That's the same pattern as the language toggle. `aria-pressed` was removed, because a changing label plus a pressed state contradict each other for screen readers. U16 is updated. Mutation check: a fixed label fails 5 of the 8 theme tests. `ui:test` passes (253).
+  - **Change (2026-11-27, user request):** the label now names the theme the button switches to: "Dark theme" / "Tema oscuro" while light, "Light theme" / "Tema claro" while dark. That's the same pattern as the language toggle. `aria-pressed` was removed, because a changing label plus a pressed state contradict each other for screen readers. U16 is updated. Mutation check: a fixed label fails 4 of the 8 theme tests. `ui:test` passes (253).
   - Description:
     - `App` keeps `theme: "light" | "dark" | null`, where `null` means "follow the system". The effective theme comes from `matchMedia("(prefers-color-scheme: dark)")` through `useSyncExternalStore`, so a system change is followed until the user toggles.
     - The header gets a `<button>` that names the theme it switches to (see the change below). The toggle sets `document.documentElement.dataset.theme`, and the CSS maps `[data-theme]` to `color-scheme`.
