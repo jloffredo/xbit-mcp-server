@@ -1,6 +1,6 @@
 # Spec: exposure
 
-Module `exposure` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)), added to the map with this spec's approval. Status: **approved 2026-11-27**. Plan: [`tasks/plan.md`](tasks/plan.md). It settles the map's open "Exposure" decision as far as it can today, and specifies a free, public demo deployment. It includes two small changes to other modules, the way portal-ui's U12 changed http-transport:
+Module `exposure` of the multi-user initiative (see [`CAPABILITIES.md`](CAPABILITIES.md)), added to the map with this spec's approval. Status: **approved 2026-11-27**. Plan: [`tasks/plan.md`](tasks/plan.md) (approved 2026-11-27). It settles the map's open "Exposure" decision as far as it can today, and specifies a free, public demo deployment. It includes two small changes to other modules, the way portal-ui's U12 changed http-transport:
 
 - an optional portal notice in http-transport (X15);
 - the matching notice in portal-ui (X16).
