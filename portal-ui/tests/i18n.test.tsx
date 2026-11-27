@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { formatDate } from "../src/i18n";
 import { renderApp } from "./render-app";
+import { spyOnLeaks } from "./spies";
 
 const ACCOUNT = { dcmUserId: 42, username: "ana" };
 const TIMESTAMPS = {
@@ -16,29 +17,6 @@ const toSpanish = () =>
   screen.getByRole("button", { name: "Cambiar a español" });
 const toEnglish = () =>
   screen.getByRole("button", { name: "Switch to English" });
-
-function spyOnStorage() {
-  const setItem = vi.spyOn(Storage.prototype, "setItem");
-  const cookie = vi.fn();
-  const descriptor = Object.getOwnPropertyDescriptor(
-    Document.prototype,
-    "cookie",
-  );
-  Object.defineProperty(document, "cookie", {
-    configurable: true,
-    get: () => "",
-    set: cookie,
-  });
-  return {
-    setItem,
-    cookie,
-    restore: () => {
-      delete (document as { cookie?: string }).cookie;
-      if (descriptor)
-        Object.defineProperty(Document.prototype, "cookie", descriptor);
-    },
-  };
-}
 
 describe("U11: language", () => {
   test("es-AR starts in Spanish, with <html lang=es>", () => {
@@ -145,7 +123,7 @@ describe("U11: language", () => {
   });
 
   test("nothing about the language is stored", async () => {
-    const spies = spyOnStorage();
+    const spies = spyOnLeaks();
     try {
       const { user } = renderApp({ lang: "es-AR" });
       await user.click(toEnglish());

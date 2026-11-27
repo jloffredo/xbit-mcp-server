@@ -222,8 +222,8 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 ### Checkpoint B
 
-- [ ] Run `npm run dev:http` (with the portal-api router mounted if portal-api has reached its Checkpoint A, otherwise skip the live part) and `npm run ui:dev`. Every action works through the proxy in one browser, in both languages. Review with the user before Phase 3.
-
+- [x] Run `npm run dev:http` (with the portal-api router mounted if portal-api has reached its Checkpoint A, otherwise skip the live part) and `npm run ui:dev`. Every action works through the proxy in one browser, in both languages. Review with the user before Phase 3.
+  - **Result (2026-11-27):** the user reported that Checkpoint B passed. Their checklist was every action through the proxy against the compose stack, in both languages, plus the dialog's focus trap, backdrop and focus return.
   - **How (2026-11-27):** instead of `dev:http`, the Vite proxy points at the running compose stack, which has portal-api.
     - Commands: `docker compose -f deploy/compose.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt <scratch>/caddy-root.crt`, then `NODE_EXTRA_CA_CERTS=<scratch>/caddy-root.crt PORTAL_DEV_API=https://localhost:8443 npm run ui:dev`.
     - Checked: through the proxy, a POST with `Origin: http://localhost:5173` gets portal-api's own `invalid_request`, so it passed H7 and reached the router.
@@ -233,7 +233,16 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
 
 ## Phase 3: Guarantees and packaging
 
-- [ ] **Task 9: Key and URL lifetime, accessibility, coverage** (M)
+- [x] **Task 9: Key and URL lifetime, accessibility, coverage** (M)
+  - **Result (2026-11-27):**
+    - **Table test:** `key-lifetime.test.tsx` has 74 cases, 4 actions × 18 outcomes plus a cancelled confirm for reissue and revoke. The outcomes are success, the 13 API codes, a codeless 403, an HTML 502, a network reject and an invalid key. Error bodies echo both canaries in `message`, as a broken proxy might.
+    - **What each case checks:** the key appears only in the one request body, or nowhere when nothing is sent. It's not in the DOM, the input or React state, and nothing any spy recorded contains it. Spies cover `Storage.prototype.setItem`, the `document.cookie` setter, `console.log/info/warn/error/debug`, `history.pushState/replaceState` and the location; both storages must also stay empty. The URL canary is absent from every spy, and shown only after a register or reissue success.
+    - **React state check:** the new `reactStateContains` in `tests/spies.ts` walks the hook state and props of every component, starting from the FiberRoot's _current_ tree. A self-test shows it finds the key while it's typed and the URL while it's shown. `location.assign` can't be spied on in jsdom, so the href is compared instead.
+    - **Finding, accepted:** right after an action, React's previous (alternate) fiber tree still holds the key in `KeyForm`'s old state. It's cleared on `KeyForm`'s next render. Nothing on the page can read it, and it's no different from the key string staying in the JS heap until garbage collection (as the request body does too). U5's "no component state" is checked on the current tree.
+    - **Mutation checks** (made, then reverted): removing `setKey("")` from `finally` fails 75 of 77 cases; adding `console.log(key)` fails 70; not clearing the dialog's pending ref fails 36 tests across the suite.
+    - **Accessibility:** `a11y.test.tsx` covers labels, real `type="button"` buttons, the polite live region with its alert inside, the busy state, and a keyboard-only flow. The flow goes Tab → type → Enter to register, then Space on Copy, then reissue with the dialog cancelled and confirmed. Escape is the dispatched `cancel` event, because jsdom doesn't map the key.
+    - The storage and cookie spies moved to `tests/spies.ts` and are shared with `i18n.test.tsx`.
+    - `ui:test` passes (242 tests, 100% of lines).
   - Description:
     - `tests/key-lifetime.test.tsx` is a table test over each action (register, status, reissue, revoke) × each outcome: success, every error code, a codeless 403, HTML 502, a network reject, an invalid key, and a cancelled confirm (for the two confirm actions).
     - Spies go on `Storage.prototype.setItem`, a `document.cookie` setter, `console.*`, `history.pushState`/`replaceState` and `location.assign`.
