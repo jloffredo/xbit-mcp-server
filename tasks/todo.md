@@ -300,7 +300,8 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
       - The copy status is a `role="status"` nested in the result's live region. That's allowed.
       - A pending confirm's promise is never settled if the app unmounts. `KeyForm` is gone by then, and the ref is cleared on unmount.
     - `ui:test` passes (245 tests).
-  - **Still to do (needs the user):** Success Criterion 5 on the compose stack in Firefox and Chromium, with that day's sandbox key, and the one-time contrast check (U14).
+  - **Manual smoke (2026-11-27):** the user ran Success Criterion 5 on the compose stack in Firefox and Chromium, with that day's sandbox key, and reported every step passed: register + `xbit_whoami` from Claude Code, reload, update, status, reissue (old URL 404), revoke (URL 404), wrong key in both languages, CSP with no violations, and empty storage and cookies.
+  - **Still to do:** the one-time contrast check (U14) in both color schemes. The page has no theme toggle by design: it follows `prefers-color-scheme` through CSS system colors. Check dark mode with DevTools' prefers-color-scheme emulation.
   - Description:
     - Ask the user for that day's DCM sandbox key (it resets daily).
     - Run Success Criterion 5 on the compose stack in Firefox and Chromium, and record each step's result here.
