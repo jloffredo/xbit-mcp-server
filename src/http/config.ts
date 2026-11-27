@@ -21,7 +21,13 @@ export interface HttpConfig {
   notFoundLimitPerIp: number;
   /** Directory of the built portal-ui, holding index.html (H16). */
   portalUiDir?: string;
+  /** SPEC-exposure X15: a fixed notice kind the page shows; unset by default. */
+  portalNotice?: PortalNotice;
 }
+
+/** X15: the only values PORTAL_NOTICE accepts. Never free text. */
+export const PORTAL_NOTICES = ["sandbox-demo"] as const;
+export type PortalNotice = (typeof PORTAL_NOTICES)[number];
 
 /** Everything HTTP mode reads from env (SPEC-http-transport.md, "Configuration"). */
 export interface HttpModeConfig {
@@ -149,21 +155,54 @@ const PortalUiDir = custom((path) => {
   return { ok: path };
 });
 
-const HttpEnvSchema = z.object({
-  PUBLIC_BASE_URL: PublicBaseUrl,
-  HTTP_HOST: ListenHost.optional(),
-  HTTP_PORT: intInRange(1, 65535).optional(),
-  HTTP_TRUST_PROXY: TrustProxy.optional(),
-  HTTP_RATE_LIMIT_PER_TOKEN: intInRange(1, 100_000).optional(),
-  HTTP_NOT_FOUND_LIMIT_PER_IP: intInRange(1, 100_000).optional(),
-  PORTAL_UI_DIR: PortalUiDir.optional(),
-  PORTAL_RATE_LIMIT_PER_IP: intInRange(1, 10_000).optional(),
-  PORTAL_KEY_REJECT_LIMIT_PER_IP: intInRange(1, 1000).optional(),
-  // H18: a shared key must never be used in place of a user's key.
-  DCM_API_KEY: z
-    .undefined({ error: "must not be set in HTTP mode" })
-    .optional(),
+const PortalNoticeEnv = z.enum(PORTAL_NOTICES, {
+  error: `must be one of: ${PORTAL_NOTICES.join(", ")}`,
 });
+
+const HttpEnvSchema = z
+  .object({
+    PUBLIC_BASE_URL: PublicBaseUrl,
+    HTTP_HOST: ListenHost.optional(),
+    HTTP_PORT: intInRange(1, 65535).optional(),
+    HTTP_TRUST_PROXY: TrustProxy.optional(),
+    HTTP_RATE_LIMIT_PER_TOKEN: intInRange(1, 100_000).optional(),
+    HTTP_NOT_FOUND_LIMIT_PER_IP: intInRange(1, 100_000).optional(),
+    PORTAL_UI_DIR: PortalUiDir.optional(),
+    PORTAL_NOTICE: PortalNoticeEnv.optional(),
+    PORTAL_RATE_LIMIT_PER_IP: intInRange(1, 10_000).optional(),
+    PORTAL_KEY_REJECT_LIMIT_PER_IP: intInRange(1, 1000).optional(),
+    // H18: a shared key must never be used in place of a user's key.
+    DCM_API_KEY: z
+      .undefined({ error: "must not be set in HTTP mode" })
+      .optional(),
+  })
+  .superRefine((e, ctx) => {
+    if (e.PORTAL_NOTICE === undefined) return;
+    if (e.PORTAL_UI_DIR === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PORTAL_NOTICE"],
+        message: "requires PORTAL_UI_DIR",
+      });
+    } else if (!hasHeadEnd(join(e.PORTAL_UI_DIR, "index.html"))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PORTAL_NOTICE"],
+        message: NO_HEAD_END,
+      });
+    }
+  });
+
+/** X15: the notice goes before </head>, so index.html must have one. */
+export const NO_HEAD_END = "needs an index.html with a </head> tag";
+
+export function hasHeadEnd(indexPath: string): boolean {
+  try {
+    return readFileSync(indexPath, "utf8").includes("</head>");
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Loads HTTP mode's whole configuration: DCM (without a key), vault, HTTP
@@ -206,6 +245,7 @@ export function loadHttpConfig(
       notFoundLimitPerIp:
         e.HTTP_NOT_FOUND_LIMIT_PER_IP ?? HTTP_DEFAULTS.notFoundLimitPerIp,
       ...(e.PORTAL_UI_DIR !== undefined && { portalUiDir: e.PORTAL_UI_DIR }),
+      ...(e.PORTAL_NOTICE !== undefined && { portalNotice: e.PORTAL_NOTICE }),
     },
     listen: { host: e.HTTP_HOST ?? "127.0.0.1", port: e.HTTP_PORT ?? 3000 },
     dcm,

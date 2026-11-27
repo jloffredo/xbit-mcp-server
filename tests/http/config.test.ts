@@ -23,6 +23,12 @@ mkdirSync(emptyDir);
 const bangDir = join(dir, "!ui");
 mkdirSync(bangDir);
 writeFileSync(join(bangDir, "index.html"), "<!doctype html>");
+const headDir = join(dir, "with-head");
+mkdirSync(headDir);
+writeFileSync(
+  join(headDir, "index.html"),
+  "<!doctype html><html><head></head><body></body></html>",
+);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function errorText(env: Record<string, string | undefined>): string {
@@ -158,6 +164,63 @@ describe("loadHttpConfig", () => {
     expect(
       loadHttpConfig({ ...base, PORTAL_UI_DIR: bangDir }).app.portalUiDir,
     ).toBe(bangDir);
+  });
+
+  describe("X15: PORTAL_NOTICE", () => {
+    it("is unset by default", () => {
+      expect(
+        loadHttpConfig({ ...base, PORTAL_UI_DIR: headDir }).app,
+      ).not.toHaveProperty("portalNotice");
+    });
+
+    it("accepts sandbox-demo with a UI whose index.html has </head>", () => {
+      expect(
+        loadHttpConfig({
+          ...base,
+          PORTAL_UI_DIR: headDir,
+          PORTAL_NOTICE: "sandbox-demo",
+        }).app.portalNotice,
+      ).toBe("sandbox-demo");
+    });
+
+    it.each([["Sandbox-Demo"], ["sandbox-demo "], [""], ["free text"]])(
+      "rejects %j without echoing it",
+      (value) => {
+        const text = errorText({
+          ...base,
+          PORTAL_UI_DIR: headDir,
+          PORTAL_NOTICE: value,
+        });
+        expect(text).toContain("- PORTAL_NOTICE must be one of: sandbox-demo");
+        if (value) expect(text).not.toContain(value);
+      },
+    );
+
+    it("never echoes an unknown value", () => {
+      const text = errorText({
+        ...base,
+        PORTAL_UI_DIR: headDir,
+        PORTAL_NOTICE: CANARY,
+      });
+      expect(text).toContain("- PORTAL_NOTICE ");
+      expect(text).not.toContain(CANARY);
+    });
+
+    it("requires PORTAL_UI_DIR", () => {
+      expect(errorText({ ...base, PORTAL_NOTICE: "sandbox-demo" })).toContain(
+        "- PORTAL_NOTICE requires PORTAL_UI_DIR",
+      );
+    });
+
+    it("requires a </head> in index.html, so startup fails before the vault", () => {
+      expect(
+        errorText({
+          ...base,
+          PORTAL_UI_DIR: uiDir,
+          PORTAL_NOTICE: "sandbox-demo",
+        }),
+      ).toContain("- PORTAL_NOTICE needs an index.html with a </head> tag");
+    });
   });
 
   it("H18: rejects DCM_API_KEY in HTTP mode, even when empty", () => {

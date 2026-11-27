@@ -142,7 +142,43 @@ Any edit to an existing test is listed in the task result, with the reason. Test
   - Verify: `npm run test:integration` (Docker), then the same with the env file loaded, then with `VAULT_TEST_SLOW=1`.
   - Files: `tests/integration/global-setup.ts`, `tests/integration/db.ts`, one or two test files, and the README's development section.
 
-- [ ] **Task E3: `PORTAL_NOTICE` on the server (X15)** (S)
+- [x] **Task E3: `PORTAL_NOTICE` on the server (X15)** (S)
+  - **Result (2026-11-27):**
+    - **Config:**
+      - `PORTAL_NOTICE` is a zod enum over the exported `PORTAL_NOTICES` (`["sandbox-demo"]`), with the fixed message "must be one of: sandbox-demo".
+      - An empty value is rejected, as `HTTP_HOST=""` already is. That's the existing convention.
+      - Two new checks with fixed messages: the notice "requires PORTAL_UI_DIR", and "needs an index.html with a </head> tag". The second runs at config load, so startup fails before the vault is opened.
+    - **`staticUi(dir, notice?)`:**
+      - It reads `index.html` once, inserts the meta tag before the first `</head>`, and serves that buffer for `/index.html` and for the SPA fallback (which covers `/` and deep links).
+      - Its headers match `sendFile`'s except for one: there's no `Accept-Ranges`, because the in-memory body doesn't support range requests. The test found this difference and now asserts it.
+      - Without a notice, the code path is the old one.
+    - **Compose:**
+      - `PORTAL_NOTICE:` has no value in `deploy/compose.yaml`, so it's passed only when set.
+      - Checked with a container: unset in the shell and `.env` means unset inside, and a value in `.env` passes through.
+      - There's a commented line in `deploy/env.example`.
+    - **Docs:** a README config row, and a sentence added to H16 in `SPEC-http-transport.md`.
+    - **Tests:**
+      - `tests/http/portal-notice.test.ts`, 7 tests:
+        - exactly one tag on `/`, `/index.html` and a deep link;
+        - the CSP and every other header unchanged;
+        - HEAD;
+        - assets untouched;
+        - byte-for-byte without a notice;
+        - `</head>` missing;
+        - first `</head>` only.
+      - `tests/http/config.test.ts`: 9 new cases.
+    - **Mutation checks:**
+
+      | Mutation                        | Failing tests |
+      | ------------------------------- | ------------- |
+      | `/index.html` not intercepted   | 3             |
+      | No config `</head>` check       | 1             |
+      | Tag inserted at every `</head>` | 1             |
+
+      A fourth one survived: HEAD sending the body. Node already drops a HEAD body, so the explicit HEAD branch was redundant and has been removed.
+
+    - **Existing tests edited:** none.
+    - **Verify:** `typecheck` ok; `npm test -- --coverage` 735 passed (was 719); `npm run test:integration` 121 passed; `build` ok; Prettier ok.
   - Description:
     - Add `PORTAL_NOTICE` to the zod config schema, accepting only `sandbox-demo`.
     - Wire it through `HttpConfig.portalNotice` to `staticUi(dir, notice)`, which reads `index.html` once and inserts the meta tag before `</head>`, failing startup if `</head>` is missing.

@@ -78,6 +78,8 @@ services:
       VAULT_DB_TLS_CA: /certs/ca.pem
       VAULT_MASTER_KEYS: ${VAULT_MASTER_KEYS:?set VAULT_MASTER_KEYS in deploy/.env}
       VAULT_INACTIVITY_DAYS: ${VAULT_INACTIVITY_DAYS:-180}
+      # SPEC-exposure X15. No value: passed only when set in deploy/.env or the shell.
+      PORTAL_NOTICE:
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -77,7 +77,9 @@ export function createHttpApp(deps: HttpAppDeps): Express {
     .all(methodNotAllowed);
 
   if (deps.apiRouter) app.use("/api", deps.apiRouter);
-  if (deps.config.portalUiDir) app.use(...staticUi(deps.config.portalUiDir));
+  if (deps.config.portalUiDir) {
+    app.use(...staticUi(deps.config.portalUiDir, deps.config.portalNotice));
+  }
 
   // `/mcp`, `/mcp/` and `/mcp/<token>/<more>` (H19), and every other path no
   // route matches: one fixed 404 that never echoes the path.
