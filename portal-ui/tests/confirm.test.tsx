@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { gate, renderApp, type Reply } from "./render-app";
+import { reactStateContains } from "./spies";
 
 const ACCOUNT = { dcmUserId: 42, username: "ana" };
 const URL_1 = "https://mcp.example/mcp/tok-one";
@@ -74,6 +75,25 @@ describe.each(CASES)("U4: $action confirms first", (c) => {
     expect(calls).toHaveLength(0);
   });
 
+  test("a native close (no cancel event) counts as Cancel and clears the key", async () => {
+    const { user, calls, container } = renderApp();
+    await user.type(keyField(), "CANARY-KEY-close");
+    await user.click(formButton(c.button));
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    // While open, the key is held (in the field and the pending ref).
+    expect(
+      reactStateContains(container, "CANARY-KEY-close").length,
+    ).toBeGreaterThan(0);
+    await act(async () => {
+      dialog.close(); // fires only "close", as Chromium's close watcher can
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(formButton(c.button));
+    expect(keyField().value).toBe("");
+    expect(reactStateContains(container, "CANARY-KEY-close")).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
   test("Confirm sends exactly one request with the key, then returns focus", async () => {
     const held = gate();
     const { user, calls } = await openConfirm(c.button, [
@@ -112,6 +132,19 @@ describe.each(CASES)("U4: $action confirms first", (c) => {
     fireEvent.click(formButton("Check status"));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("U4: focus return without click focus", () => {
+  test("focus returns to the pressed button even if clicking didn't focus it (Safari)", async () => {
+    const { user } = renderApp();
+    await user.type(keyField(), "k");
+    // fireEvent.click doesn't move focus, like a click in Safari.
+    keyField().focus();
+    fireEvent.click(formButton("Delete registration"));
+    expect(document.activeElement).not.toBe(formButton("Delete registration"));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(formButton("Delete registration"));
   });
 });
 

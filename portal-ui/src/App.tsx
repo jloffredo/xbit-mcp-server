@@ -80,17 +80,13 @@ export function App({ fetchFn, clipboard = navigator.clipboard }: AppProps) {
   );
 
   const onAction = useCallback(
-    async (action: Action, key: string) => {
+    async (action: Action, key: string, opener: HTMLElement | null) => {
       if (inFlight.current || pending.current) return;
       if (!needsConfirm(action)) {
         await send(action, key);
         return;
       }
       await new Promise<void>((resolve) => {
-        const opener =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
         pending.current = { action, key, resolve, opener };
         setConfirming(action);
       });

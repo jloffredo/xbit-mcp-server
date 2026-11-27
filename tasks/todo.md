@@ -292,6 +292,15 @@ It returns the Testing Library queries, a `user` from `userEvent.setup()`, `call
   - Depends on: Tasks 1, 2 and 9, and portal-api Checkpoint: Complete
 
 - [ ] **Task 11: Manual smoke and final review** (S)
+  - **Code review (2026-11-27), done.** I reviewed `portal-ui/src/**` myself, by reading it; no review agent was used. Two findings were fixed, each with a test that fails on the old code:
+    1. **The dialog could close without our knowing.** Chromium's close watcher can close a modal on a repeated Escape without a cancelable `cancel` event. React would then still think the dialog was open, with the key in the pending ref. `ConfirmDialog` now also maps the native `close` event to Cancel. That's a no-op after a Confirm or Cancel, because nothing is pending then. The test closes the dialog with `close()` only, then checks with a canary that the field is empty and the key is gone from React state. Without `onClose`, 2 tests fail.
+    2. **Focus didn't return in Safari.** The opener was read from `document.activeElement`, but Safari (and Firefox on macOS) don't focus a button on click, so focus would have gone back to the key field or `<body>`. `KeyForm` now passes the pressed button (`e.currentTarget`) to `onAction`. A test clicks without moving focus, as Safari does.
+    - Looked at and left as is:
+      - Disabled buttons use `opacity: 0.6`. WCAG 1.4.3 exempts inactive controls.
+      - The copy status is a `role="status"` nested in the result's live region. That's allowed.
+      - A pending confirm's promise is never settled if the app unmounts. `KeyForm` is gone by then, and the ref is cleared on unmount.
+    - `ui:test` passes (245 tests).
+  - **Still to do (needs the user):** Success Criterion 5 on the compose stack in Firefox and Chromium, with that day's sandbox key, and the one-time contrast check (U14).
   - Description:
     - Ask the user for that day's DCM sandbox key (it resets daily).
     - Run Success Criterion 5 on the compose stack in Firefox and Chromium, and record each step's result here.

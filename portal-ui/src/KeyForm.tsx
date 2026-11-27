@@ -7,7 +7,15 @@ export interface KeyFormProps {
   lang: Lang;
   /** The action in flight, if any. Every button is disabled while it runs. */
   busy: Action | null;
-  onAction: (action: Action, key: string) => Promise<void>;
+  /**
+   * `opener` is the pressed button, for focus to return to after a confirm.
+   * Passed explicitly: Safari doesn't focus a button on click.
+   */
+  onAction: (
+    action: Action,
+    key: string,
+    opener: HTMLElement | null,
+  ) => Promise<void>;
 }
 
 const ACTIONS: Action[] = ["register", "status", "reissue", "revoke"];
@@ -19,12 +27,12 @@ export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
   const [shown, setShown] = useState(false);
   const [invalid, setInvalid] = useState(false);
 
-  async function run(action: Action) {
+  async function run(action: Action, opener: HTMLElement | null) {
     const trimmed = key.trim();
     try {
       if (!isPlausibleKey(trimmed)) return setInvalid(true);
       setInvalid(false);
-      await onAction(action, trimmed);
+      await onAction(action, trimmed, opener);
     } finally {
       setKey(""); // U5: whatever happened
     }
@@ -75,8 +83,8 @@ export function KeyForm({ lang, busy, onAction }: KeyFormProps) {
             className={action === "revoke" ? "danger" : undefined}
             disabled={busy !== null}
             aria-busy={busy === action}
-            onClick={() => {
-              void run(action);
+            onClick={(e) => {
+              void run(action, e.currentTarget);
             }}
           >
             {m[action]}

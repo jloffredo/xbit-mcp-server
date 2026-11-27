@@ -60,6 +60,10 @@ export function ConfirmDialog({
         e.preventDefault();
         onCancel();
       }}
+      // The browser can also close it without a cancelable `cancel` event
+      // (Chromium's close watcher, on a repeated Escape). That's a Cancel too;
+      // after a Confirm or Cancel it's a no-op, since nothing is pending.
+      onClose={onCancel}
     >
       <h2 id={`${id}-title`}>{text.title}</h2>
       <p id={`${id}-body`}>{text.body}</p>
