@@ -256,7 +256,7 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 ### Checkpoint C
 
 - [x] `npm run typecheck && npm test && npm run test:integration && npm run build` green (528 unit, 116 integration)
-- [ ] `npm run start:http` against the compose MySQL serves a seeded user from MCP Inspector. **Deferred to the manual smoke** (Checkpoint: Complete), since MCP Inspector is interactive. The same path is covered automatically: a real SDK client against the real process and MySQL in `http.mysql.test.ts`.
+- [x] `npm run start:http` against the compose MySQL serves a seeded user from MCP Inspector (done 2026-11-27 with the Success Criterion 5 Inspector run below). **Deferred to the manual smoke** (Checkpoint: Complete), since MCP Inspector is interactive. The same path is covered automatically: a real SDK client against the real process and MySQL in `http.mysql.test.ts`.
 - [x] Commit
 
 ---
@@ -332,7 +332,14 @@ Shared test helpers (from Task 2): `tests/http/helpers.ts` provides `startApp(ov
 
 - [x] Success Criteria 1–4 and 6 in `SPEC-http-transport.md` verified (2026-11-25)
 - [x] Success Criterion 5, Claude Code part (2026-11-25), on the compose stack through Caddy with verified TLS. A throwaway script in the scratchpad looked up the key's user through DCM `/api/v1/me` (user 238) and seeded the vault. Headless `claude -p` with an `http` MCP config then called `xbit_whoami` and `xbit_list_cases` and got real sandbox data. After `revoke`, the same URL returned 404. Neither the token nor the key appears in any container log, and Caddy logged `/mcp/[redacted]`.
-- [ ] Success Criterion 5, MCP Inspector part: the user runs it (interactive)
+- [x] Success Criterion 5, MCP Inspector part (2026-11-27), on the compose stack through Caddy with verified TLS (`NODE_EXTRA_CA_CERTS` set to Caddy's root).
+  - **Setup:** the user registered with that day's sandbox key in the portal and put the URL in a scratchpad file, so the URL never went through the conversation.
+  - **Inspector CLI** (`npx @modelcontextprotocol/inspector --cli <url> --transport http`), not the interactive UI:
+    - `tools/list` returns 25 tools, all `readOnlyHint`.
+    - `xbit_whoami` returns `success: true` with the account record.
+    - `xbit_list_cases length=5` returns `success: true` with 5 cases.
+  - **Logs:** the app logged the 14 requests as `/mcp/:token`. The token appeared 0 times in the app and Caddy logs.
+  - **After revoke** in the portal, the same URL gets 404 (raw POST, and Inspector reports the transport's `-32001 Not found`). The URL file was deleted afterwards.
 - [x] `npm run typecheck && npm test -- --coverage && npm run test:integration && npm run build` green (536 unit, `src/http` 99.23% lines; 116 integration; Prettier clean)
 - [ ] Reviewed and approved
 - [x] Next: write the `portal-api` spec (approved 2026-11-25; plan in `tasks/plan.md`)
