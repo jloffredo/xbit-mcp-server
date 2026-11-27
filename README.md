@@ -430,6 +430,116 @@ curl --cacert <(docker compose -f deploy/compose.yaml exec caddy cat /data/caddy
 - **Shutdown:** `docker compose -f deploy/compose.yaml stop` sends SIGTERM, and the app drains for up to 10 s (the grace period is 15 s).
 - **Back up the `mysql-data` volume and the master key.** Neither is useful without the other.
 
+## Demo deployment (Cloud Run)
+
+A free, public demo, against the **DCM sandbox only**: Google Cloud Run for the app, TiDB Cloud Starter for the database. The design and its limits are in [`SPEC-exposure.md`](SPEC-exposure.md). It runs the same image as the Compose stack, with different settings.
+
+Everything is driven from your machine by the scripts in `deploy/cloudrun/`:
+
+| Script          | What it does                                                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guard.sh`      | One time, before anything else: enables the APIs, and creates the image repository (keeps 2 images), the log exclusion and the $1 alert budget. Prints the spend-cap steps. |
+| `build-push.sh` | Builds the image for the current commit and pushes it                                                                                                                       |
+| `migrate.sh`    | Applies the schema to TiDB, from your machine                                                                                                                               |
+| `deploy.sh`     | Creates or updates the Cloud Run service                                                                                                                                    |
+| `purge.sh`      | Deletes registrations unused for 72 hours (run it from cron)                                                                                                                |
+| `teardown.sh`   | Deletes the service, its account, the secrets and the images                                                                                                                |
+
+Every script prints each command before it runs it. Run any of them with `DRY_RUN=1` first to see exactly what it would do, or with `--help` for the list of what it touches. None of them takes or prints a secret.
+
+### One-time setup
+
+1. **Tools and accounts.**
+   - Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), and run `gcloud auth login`.
+   - Create a project and link a billing account. Google requires a card, even though the demo stays in the free tier (see [Costs](#costs-and-what-could-still-be-charged)).
+   - Create a TiDB Cloud Starter instance in AWS `us-east-1`. **Don't add a payment method to TiDB.** Without one, it can only slow down at its free quota; it can never bill you.
+2. **Settings.** Copy `deploy/cloudrun/env.example` to `deploy/cloudrun/.env` (gitignored), and fill in the project, the billing account and the sandbox URL. It holds names only.
+3. **Guards first.** Run `deploy/cloudrun/guard.sh`. Then set the spend cap in the console, following the steps it prints: a monthly budget of $1 on Cloud Run only, with no credits subtracted and the spend cap turned on.
+4. **Database and users.** In TiDB's SQL editor, create the database and two users. TiDB adds an instance prefix to every username (shown on the Connect page), so use it in the names. Generate each password with `openssl rand -hex 24`.
+   ```sql
+   CREATE DATABASE xbit_vault;
+   CREATE USER '<prefix>.vault_migrate'@'%' IDENTIFIED BY '<password 1>';
+   GRANT CREATE, ALTER, INDEX, SELECT, INSERT ON xbit_vault.* TO '<prefix>.vault_migrate'@'%';
+   CREATE USER '<prefix>.vault_app'@'%' IDENTIFIED BY '<password 2>';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON xbit_vault.* TO '<prefix>.vault_app'@'%';
+   ```
+5. **Secrets for the service** (the master key and the app user's DB URL). Keep a private copy of the master key: without it, the stored keys can't be decrypted.
+   ```sh
+   umask 077; mkdir -p ~/.config/xbit-demo
+   echo "1:$(openssl rand -base64 32)" > ~/.config/xbit-demo/master-keys
+   gcloud secrets create xbit-demo-master-keys --replication-policy=automatic \
+     --data-file="$HOME/.config/xbit-demo/master-keys"
+   read -rsp 'App DB URL: ' u && printf '%s' "$u" | gcloud secrets create xbit-demo-db-url \
+     --replication-policy=automatic --data-file=- ; unset u; echo
+   ```
+   The URL is `mysql://<prefix>.vault_app:<password 2>@<host>:4000/xbit_vault`, with special characters percent-encoded. `read -s` keeps it out of your shell history and off the screen.
+6. **Local env files** for `migrate.sh` and `purge.sh`, each `chmod 600`. The scripts refuse to run with anything looser.
+   ```sh
+   # ~/.config/xbit-demo/migrate.env
+   VAULT_DB_URL=mysql://<prefix>.vault_migrate:<password 1>@<host>:4000/xbit_vault
+   VAULT_DB_TLS=required
+
+   # ~/.config/xbit-demo/purge.env (the app user: purging needs DELETE)
+   VAULT_DB_URL=mysql://<prefix>.vault_app:<password 2>@<host>:4000/xbit_vault
+   VAULT_DB_TLS=required
+   VAULT_INACTIVITY_DAYS=3
+   ```
+   TiDB's certificate comes from Let's Encrypt, which Node already trusts, so no `VAULT_DB_TLS_CA` is needed.
+
+### Deploying and redeploying
+
+Commit first: the image is tagged with the commit, and the scripts refuse uncommitted changes.
+
+```sh
+deploy/cloudrun/build-push.sh
+deploy/cloudrun/migrate.sh      # "Vault schema is up to date" when nothing changed
+deploy/cloudrun/deploy.sh
+```
+
+The demo's address goes in `deploy/cloudrun/.public-url`. Share that address, not the one the Cloud Run console shows first: the server answers only on its configured host, and gives 403 on the other one.
+
+The service runs with at most one instance, scales to zero when idle, and shows the sandbox notice (`PORTAL_NOTICE=sandbox-demo`). Registrations unused for 72 hours stop working (`VAULT_INACTIVITY_DAYS=3`).
+
+### Daily purge
+
+Expired registrations stop working anyway. The purge deletes their rows. Run it once a day while your machine is on:
+
+```cron
+15 9 * * * cd /path/to/xbit-mcp-server && deploy/cloudrun/purge.sh >> "$HOME/.local/state/xbit-demo-purge.log" 2>&1
+```
+
+It uses the image that `deploy.sh` last deployed, whatever is checked out.
+
+### Costs, and what could still be charged
+
+- **The spend cap** pauses Cloud Run once its gross cost (before the free-tier discount) reaches $1 in a month. Normal demo use is a few cents gross, and $1 is well inside the free allowance. So the cap should stop the demo before its use could ever be charged, even allowing for the hours of lag before a cap takes effect.
+- **The alert budget** emails you at the first cent that would really be charged ($0.01), then at 50% and 100% of $1.
+- **Everything else** stays far inside the free tier, and none of it grows with traffic:
+  - at most 2 images (0.5 GB free);
+  - 2 secrets (6 versions free);
+  - no request log, because it's excluded;
+  - no jobs and no scheduler.
+- **TiDB** has no payment method, so it can't charge.
+- **What isn't guaranteed:** Google bills any usage that builds up before a cap takes effect. With these limits that should stay inside the free tier, but Google offers no hard cap for a whole project.
+
+### Lifting the spend cap
+
+When the cap is reached, the demo answers 5xx until the 1st of the next month. To bring it back sooner, open Cloud Run in the console. On the overview page, raise or lift the cap, then set it back to $1. It can take up to an hour to recover.
+
+### Teardown
+
+```sh
+deploy/cloudrun/teardown.sh --yes
+```
+
+This deletes the service, its service account, both secrets and the image repository. It leaves the budget, the spend cap and the log exclusion (all free), the TiDB instance and its data, and your local env files. Delete the TiDB instance in its own console if you're done with it.
+
+### For people using the demo
+
+- It talks to the **DCM sandbox only**, and any registration may be deleted at any time.
+- Sandbox keys change every day. When yours stops working, register the new key in the portal: your MCP URL stays the same.
+- An MCP URL is a password. Don't share it, and revoke it in the portal if it leaks.
+
 ## Development
 
 ```sh

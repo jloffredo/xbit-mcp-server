@@ -38,9 +38,9 @@ A demo URL that the user can hand to colleagues. They open the portal, see that 
 
 - **X6. Client IP.** `HTTP_TRUST_PROXY` is set so that `clientIp` in the app's request log is the caller's real public IP. An `X-Forwarded-For` header the caller adds itself doesn't change it. This is checked by hand from two networks.
 - **X7. No tokens in platform logs.** Cloud Run's automatic request log (`run.googleapis.com/requests`) records full URLs, so an exclusion filter on the project's `_Default` log sink drops it before storage. After an MCP call, searching Logs Explorer for `"/mcp/"` finds no request-log entries. The app's own stdout logs show only `/mcp/:token` (H13). The user runs this check; the token is never pasted into the conversation.
-- **X8. Secrets.** The service gets `VAULT_MASTER_KEYS` and the app user's `VAULT_DB_URL` from Secret Manager, as secret-backed env vars. The migration user's URL never leaves the user's machine: it lives in a `chmod 600` env file outside the repo. None is in the repo, the image, a deploy script's arguments or its output. The demo's master key is used for nothing else, and a copy is kept outside Google Cloud.
+- **X8. Secrets.** The service gets `VAULT_MASTER_KEYS` and the app user's `VAULT_DB_URL` from Secret Manager, as secret-backed env vars. Two local `chmod 600` env files outside the repo hold the URLs that `migrate.sh` and `purge.sh` use: the migration user's for migrate, and the app user's for purge, because purging needs `DELETE` and the migration user has none _(corrected in E6, 2026-11-27)_. The migration user's URL never leaves the user's machine. None is in the repo, the image, a deploy script's arguments or its output. The demo's master key is used for nothing else, and a copy is kept outside Google Cloud.
 - **X9. Migrations.** `db:migrate` runs on the user's machine, as `docker run` of the same image with the local migrate env file, straight against TiDB over TLS. The service gets only the app user. The server's existing check refuses to start on a pending migration.
-- **X10. Inactivity: 72 hours.** _(User, 2026-11-27.)_ The service and the purge get `VAULT_INACTIVITY_DAYS=3`. An entry unused for 72 hours stops working on its next use, whatever else happens. `vault:purge-inactive` runs on the user's machine, the same way as X9, either by hand or from a local cron entry that the README shows. It deletes such entries whenever it runs. No code change: the setting already accepts 1–3650.
+- **X10. Inactivity: 72 hours.** _(User, 2026-11-27.)_ The service and the purge get `VAULT_INACTIVITY_DAYS=3`. An entry unused for 72 hours stops working on its next use, whatever else happens. `vault:purge-inactive` runs on the user's machine, the same way as X9 but as the app user (X8), either by hand or from a local cron entry that the README shows. It deletes such entries whenever it runs. No code change: the setting already accepts 1–3650.
 - **X11. Never charged.** Google Cloud has no hard cap for a whole project, so this is layered:
   - **Spend cap on Cloud Run:** a spend cap budget of **$1 per month** on the project's Cloud Run service.
     - It counts gross estimated cost, before the free-tier credit, and pauses Cloud Run when the cap is reached. Nothing is deleted. The cap lifts at the start of the next month, or by hand.
@@ -130,7 +130,7 @@ User's machine: docker build/push · docker run … db:migrate / vault:purge-ina
 | `HTTP_TRUST_PROXY`                                           | settled by X6 (a hop count, expected to be `1`)                       | env                                              |
 | `PORTAL_NOTICE`                                              | `sandbox-demo` (new, X15; unset by default)                           | env                                              |
 | `DCM_BASE_URL`                                               | the sandbox URL                                                       | env                                              |
-| `VAULT_DB_URL`                                               | app user (service); migrate user (local migrate and purge)            | Secret Manager (service); local `chmod 600` file |
+| `VAULT_DB_URL`                                               | app user (service, local purge); migrate user (local migrate)         | Secret Manager (service); local `chmod 600` file |
 | `VAULT_DB_TLS`                                               | `required`, with no `VAULT_DB_TLS_CA` (public CA)                     | env                                              |
 | `VAULT_MASTER_KEYS`                                          | `1:<openssl rand -base64 32>`, demo only                              | Secret Manager                                   |
 | `VAULT_INACTIVITY_DAYS`                                      | `3` (72 hours, X10)                                                   | env                                              |
@@ -184,7 +184,7 @@ SPEC-http-transport.md, SPEC-portal-ui.md → a one-line pointer to X15 / X16
 
 - **Always:**
   - Keep the demo on the same image and code as production would use.
-  - Keep the service's secrets in Secret Manager, and the migrate URL in a local `chmod 600` file.
+  - Keep the service's secrets in Secret Manager, and the local migrate and purge URLs in `chmod 600` files.
   - Read the demo URL from a file.
   - Check the log exclusion (X7) and the spend cap (X11) before giving anyone the demo URL.
 - **Ask first:**

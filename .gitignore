@@ -6,6 +6,10 @@ tests/integration/.certs/
 .env.*
 *.log
 
+# deploy/cloudrun: the tag deploy.sh last deployed (local state)
+deploy/cloudrun/.deployed-tag
+deploy/cloudrun/.public-url
+
 # Design input only, not part of the project
 dcm-api-v1-openapi.yaml
 
