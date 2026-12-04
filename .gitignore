@@ -13,6 +13,5 @@ deploy/cloudrun/.public-url
 # Design input only, not part of the project
 dcm-api-v1-openapi.yaml
 
-# IDE (per-user state)
-.idea/workspace.xml
-.idea/shelf/
+# IDE
+.idea/
