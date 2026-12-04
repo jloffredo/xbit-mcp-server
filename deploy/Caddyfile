@@ -5,6 +5,10 @@
 # A real domain → automatic HTTPS from Let's Encrypt (needs ports 80/443).
 
 {
+	# Clients send no SNI for an IP address (PUBLIC_HOST=192.168.x.y on a LAN); without
+	# this, Caddy looks for a certificate for the container's own IP and the handshake fails.
+	default_sni {$PUBLIC_HOST}
+
 	# reverse_proxy logs the request URI here on upstream errors.
 	log default {
 		output stderr
